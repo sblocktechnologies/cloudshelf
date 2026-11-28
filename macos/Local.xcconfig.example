@@ -1,0 +1,7 @@
+// Copy to Local.xcconfig (ignored by git) to sign with your Apple team.
+// A team signature lets the app and its widget share the App Group, so the widget shows your Recent shelf.
+// No provisioning profile is needed: an "Apple Development" certificate for the team in your keychain is enough.
+DEVELOPMENT_TEAM = ABCDE12345
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Apple Development
+CLOUDSHELF_APP_GROUP_PREFIX = $(DEVELOPMENT_TEAM).

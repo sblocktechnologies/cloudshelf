@@ -1,0 +1,89 @@
+name: CloudShelf
+options:
+  bundleIdPrefix: com.sblock
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Signing comes from Signing.xcconfig: ad-hoc ("Sign to Run Locally") unless the optional,
+    # untracked Local.xcconfig sets a team. See docs/macos-app.md.
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  CloudShelf:
+    type: application
+    platform: macOS
+    sources:
+      - CloudShelf
+      # The reader engine shared with Android.
+      - path: ../clients/reader/cloudshelf-reader.js
+        buildPhase: resources
+      - Shared
+    dependencies:
+      - target: CloudShelfWidget
+    info:
+      path: CloudShelf/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.sblock.cloudshelf
+            CFBundleURLSchemes: [cloudshelf]
+        CloudShelfAppGroup: $(CLOUDSHELF_APP_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sblock.cloudshelf
+        PRODUCT_NAME: CloudShelf
+        CODE_SIGN_ENTITLEMENTS: CloudShelf/CloudShelf.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: CloudShelf
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
+        INFOPLIST_KEY_NSHumanReadableCopyright: S-Block Technologies LLC
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO
+  CloudShelfWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - CloudShelfWidget
+      - Shared
+    info:
+      path: CloudShelfWidget/Info.plist
+      properties:
+        CFBundleDisplayName: CloudShelf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        CloudShelfAppGroup: $(CLOUDSHELF_APP_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sblock.cloudshelf.widget
+        PRODUCT_NAME: CloudShelfWidget
+        CODE_SIGN_ENTITLEMENTS: CloudShelfWidget/CloudShelfWidget.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+  CloudShelfTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - CloudShelfTests
+    dependencies:
+      - target: CloudShelf
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CloudShelf.app/Contents/MacOS/CloudShelf"
+schemes:
+  CloudShelf:
+    build:
+      targets:
+        CloudShelf: all
+        CloudShelfTests: [test]
+    test:
+      targets:
+        - CloudShelfTests

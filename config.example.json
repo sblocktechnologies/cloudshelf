@@ -1,0 +1,15 @@
+{
+  "bind": "127.0.0.1:8765",
+  "database": "~/CloudShelf/data/catalog.db",
+  "token": "replace-with-a-long-random-token",
+  "adminPasswordFile": "~/CloudShelf/data/admin-password.txt",
+  "scanIntervalMinutes": 5,
+  "transcodeCache": "~/CloudShelf/data/cache/video",
+  "libraries": [
+    {"id": "books", "name": "Books", "type": "book", "path": "~/CloudShelf/books"},
+    {"id": "comics", "name": "Comics", "type": "comic", "path": "~/CloudShelf/comics"},
+    {"id": "music", "name": "Music", "type": "music", "path": "~/CloudShelf/music"},
+    {"id": "video", "name": "Video", "type": "anime", "path": "~/CloudShelf/video"},
+    {"id": "notebooks", "name": "Notebooks", "type": "notebook"}
+  ]
+}

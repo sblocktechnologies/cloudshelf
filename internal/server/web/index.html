@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#071019"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><title>CloudShelf Comics</title><link rel="stylesheet" href="app.css"></head>
+<body>
+<header><div class="mark">CS</div><div><strong>CLOUDSHELF</strong><small>COMICS</small></div><button id="refresh" aria-label="Refresh">↻</button></header>
+<main id="shelf"><div class="loading">Loading your shelf…</div></main>
+<div id="reader" hidden>
+  <div class="readerbar">
+    <button id="close">← Shelf</button>
+    <div><strong id="readerTitle"></strong><small id="readerProgress"></small></div>
+    <button id="layoutButton">Scroll</button>
+    <button id="fullscreenButton" aria-label="Full screen">⛶</button>
+    <button id="cacheButton">Download</button>
+  </div>
+  <div id="pages"></div>
+  <button class="pageNav previous" id="previousPage" aria-label="Previous page">‹</button>
+  <button class="pageNav next" id="nextPage" aria-label="Next page">›</button>
+  <div id="pageHud" aria-live="polite"></div>
+</div>
+<div id="toast"></div><script src="reader-progress-bridge.js"></script><script src="progress-sync.js"></script><script src="progress-ui.js"></script><script src="app.js"></script></body></html>

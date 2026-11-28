@@ -1,0 +1,12 @@
+JMdict / EDICT dictionary data
+
+The comic reader's word glosses come from the JMdict dictionary file, which is the property of the
+Electronic Dictionary Research and Development Group (EDRDG) and is used in conformance with the Group's
+licence: https://www.edrdg.org/edrdg/licence.html
+
+JMdict is distributed under the Creative Commons Attribution-ShareAlike Licence (V4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Pokémon species, move, item, ability, type, and location names and their English equivalents come from
+the PokeAPI data tables (https://github.com/PokeAPI/pokeapi), licensed under the BSD 3-Clause License.
+Pokémon names are trademarks of Nintendo, Creatures Inc., and GAME FREAK inc.

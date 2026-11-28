@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CloudShelf Admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div><span class="eyebrow">CloudShelf</span><h1>Library studio</h1></div><button id="logout" class="quiet" hidden>Log out</button></header>
+    <section id="notice" class="notice" role="alert" aria-live="assertive" hidden></section>
+    <section id="login" class="panel login">
+      <h2>Administrator sign in</h2><p>Your password stays in this request and is never stored by this browser.</p>
+      <form id="login-form"><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>
+    </section>
+    <div id="workspace" hidden>
+      <section class="panel"><div class="section-title"><div><span class="eyebrow">Sources</span><h2>Libraries</h2><p id="video-status"></p></div><button id="new-library">Add library</button></div><div id="libraries" class="cards"></div></section>
+      <section class="panel"><div class="section-title"><div><span class="eyebrow">Authored here</span><h2>Notebooks</h2></div><button id="new-notebook">New notebook</button></div><div id="notebooks" class="cards"></div></section>
+    </div>
+  </main>
+  <dialog id="library-dialog"><form id="library-form" method="dialog"><h2>Library</h2><input name="originalId" type="hidden"><label>ID<input name="id" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" required></label><label>Name<input name="name" maxlength="120" required></label><label>Type<select name="type"><option value="game">Games</option><option value="comic">Comics</option><option value="book">Books</option><option value="music">Music</option><option value="anime">Anime / Video</option><option value="notebook">Notebooks</option></select></label><label class="path-field">Source path<input name="path"></label><div class="actions"><button type="button" data-close>Cancel</button><button>Save</button></div></form></dialog>
+  <dialog id="notebook-dialog"><form id="notebook-form" method="dialog"><h2>Notebook</h2><input name="id" type="hidden"><input name="originalPageCount" type="hidden"><p id="notebook-error" class="notice" role="alert" aria-live="assertive" tabindex="-1" hidden></p><div class="grid"><label>Library<select name="libraryId" required></select></label><label>Title<input name="title" maxlength="200" required></label><label class="wide">Description<textarea name="description" maxlength="4000"></textarea></label><label>Cover color<input name="coverColor" type="color" value="#31546f"></label><label>Cover style<select name="coverStyle"><option>plain</option><option>linen</option><option>leather</option><option>marbled</option></select></label><label>Binding<select name="bindingStyle"><option>casebound</option><option>spiral</option><option>stapled</option><option>perfect</option></select></label><label>Paper<select name="paperStyle"><option>blank</option><option>ruled</option><option>grid</option></select></label><label>Width (mm)<input name="pageWidthMm" type="number" min="50" max="500" step="0.1" value="148" required></label><label>Height (mm)<input name="pageHeightMm" type="number" min="50" max="500" step="0.1" value="210" required></label><label>Line spacing (mm)<input name="lineSpacingMm" type="number" min="2" max="50" step="0.1" value="7" required></label><label>Pages<input name="pageCount" type="number" min="1" max="2000" value="40" required></label><label class="wide">Cover image<input name="cover" type="file" accept="image/jpeg,image/png"></label></div><div class="actions"><button type="button" data-close>Cancel</button><button>Save</button></div></form></dialog>
+  <script src="/admin/admin.js" defer></script>
+</body>
+</html>

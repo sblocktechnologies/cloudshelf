@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#08110f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="music.css">
+  <title>CloudShelf Music</title>
+</head>
+<body>
+<header>
+  <a class="brand" href="/music/" aria-label="CloudShelf Music home"><span>CS</span><strong>CloudShelf <small>Music</small></strong></a>
+  <input id="search" type="search" placeholder="Search artists, albums, tracks" aria-label="Search music">
+  <button id="authButton" class="quiet">Access token</button>
+</header>
+<nav aria-label="Browse"><button data-view="albums" class="active">Albums</button><button data-view="artists">Artists</button><button data-view="favorites">Favorites</button><button data-view="playlists">Playlists</button><button data-view="recent">Recent</button><button data-view="tracks">Tracks</button><button data-view="queue">Queue</button></nav>
+<main><div id="status">Loading your music library...</div><section id="content" aria-live="polite"></section></main>
+<aside id="lyrics" aria-label="Lyrics" hidden>
+  <div class="lyrics-head"><strong id="lyricsTitle">Lyrics</strong><button id="lyricsClose" class="quiet" aria-label="Close lyrics">Close</button></div>
+  <div id="lyricsBody" tabindex="0"></div>
+</aside>
+<footer id="player">
+  <img id="nowArt" alt="" hidden>
+  <div class="now"><strong id="nowTitle">Nothing playing</strong><span id="nowArtist">Choose a track</span></div>
+  <div class="transport">
+    <div class="buttons"><button id="shuffle" aria-label="Shuffle" aria-pressed="false">Shuffle</button><button id="previous" aria-label="Previous track">Previous</button><button id="play" class="primary" aria-label="Play">Play</button><button id="next" aria-label="Next track">Next</button><button id="repeat" aria-label="Repeat mode">Repeat: off</button></div>
+    <div class="timeline"><span id="elapsed">0:00</span><input id="progress" type="range" min="0" max="1" step="0.1" value="0" aria-label="Playback position"><button id="duration" class="time" type="button" title="Switch between remaining and total time">0:00</button></div>
+    <div id="playerMessage" class="message" hidden><span id="playerMessageText"></span><button id="retry" type="button">Retry</button></div>
+  </div>
+  <div class="extras">
+    <button id="normalize" aria-pressed="true" title="Loudness normalization">Normalize</button>
+    <button id="lyricsButton" aria-pressed="false" hidden>Lyrics</button>
+    <label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="1"></label>
+  </div>
+</footer>
+<audio id="audio" preload="metadata"></audio>
+<dialog id="authDialog"><form method="dialog"><h2>Server access token</h2><p>CloudShelf keeps this token only for this browser tab and passes it to same-origin API and audio requests.</p><label>Bearer token<input id="token" type="password" autocomplete="off"></label><div><button value="cancel" class="quiet">Cancel</button><button id="saveToken" value="default" class="primary">Use token</button></div></form></dialog>
+<script src="music.js"></script>
+</body>
+</html>

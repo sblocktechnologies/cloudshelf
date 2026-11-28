@@ -1,0 +1,23 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.db
+*.db-shm
+*.db-wal
+config.json
+/cloudshelf
+# Match local directories and SSD compatibility symlinks.
+android/.gradle
+android/.kotlin
+android/**/build
+android/local.properties
+android/signing.properties
+*.keystore
+/artifacts/cloud-save-sync-candidate/
+
+# macOS client: generated project and SSD build output.
+macos/CloudShelf.xcodeproj
+macos/build
+
+# Agent worktrees.
+.claude/worktrees/

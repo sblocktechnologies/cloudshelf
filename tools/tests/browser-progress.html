@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CloudShelf browser progress fixture</title></head><body>
+<h1>Isolated browser progress fixture</h1><pre id="result">Running</pre>
+<script src="/comics/progress-sync.js"></script><script src="/comics/progress-ui.js"></script>
+<script type="module">
+const assert=(value,message)=>{if(!value)throw Error(message)};
+const video=position=>({kind:'video',itemId:'fixture',content:'a'.repeat(64),slot:'progress',locator:{position,duration:100,completed:false}});
+const comic=page=>({kind:'comic',itemId:'comic',content:'b'.repeat(64),slot:'progress',locator:{page,fraction:0}});
+const checks=[];
+try {
+ const q=CloudShelfProgress.browserQueue(()=> 'test-only');
+ if(!location.search){
+  await q.capture(video(90));await q.sync();
+  const other=CloudShelfProgress.browserQueue(()=> 'test-only');
+  await q.open(video(0));await other.open(video(0));
+  await Promise.all([q.capture(video(10)),other.capture(video(80))]);await q.sync();
+  assert(await q.status(video(0))==='Needs attention','competing branches not shown');
+  await q.capture(comic(8));await q.capture(comic(1));await q.sync();
+  location.replace('/browser-test?restart=1');
+ }else{
+  assert(await q.status(video(0))==='Needs attention','conflict did not survive reload');checks.push('conflict survives page reload');
+  const restored=await q.open(comic(0));assert(restored.record.locator.page===1,'backward comic page lost');checks.push('IndexedDB restores backward page 9 to 2');
+  const review=await q.review(video(0));assert(review.remote.length===2,'server heads missing');
+  const selected=review.remote.find(row=>row.record.locator.position===10);assert(selected,'backward video seek lost');
+  await q.choose(selected,review);await q.sync();assert(await q.status(video(0))==='Synced','resolution not acknowledged');checks.push('explicit choice retains competing version');
+  assert((await q.store.read()).ops.length===6,'history was pruned');checks.push('six local versions retained');
+  const ui=new CloudShelfProgressUI(document.body,()=> 'test-only');await ui.enter(comic(0),()=>{});await ui.review();
+  assert(ui.dialog.open&&ui.dialog.textContent.includes('Page 2'),'progress dialog does not show saved page');checks.push('progress dialog uses saved page');
+  const result={ok:true,checks};document.querySelector('#result').textContent=JSON.stringify(result);await fetch('/browser-done',{method:'POST',body:JSON.stringify(result)});
+ }
+}catch(error){const result={ok:false,error:error.stack,checks};document.querySelector('#result').textContent=JSON.stringify(result);await fetch('/browser-done',{method:'POST',body:JSON.stringify(result)})}
+</script></body></html>

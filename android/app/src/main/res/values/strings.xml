@@ -1,0 +1,15 @@
+<resources>
+    <string name="widget_recent_name">Recently opened</string>
+    <string name="widget_recent_compact_name">Recently opened 3×1</string>
+    <string name="widget_recent_large_name">Recently opened 3×3</string>
+    <string name="widget_recent_tall_name">Recently opened tall</string>
+    <string name="widget_recent_tall_description">Eleven recently opened CloudShelf items</string>
+    <string name="widget_recent_description">Five recently opened CloudShelf items</string>
+    <string name="widget_recent_empty">Open something in CloudShelf to add it here</string>
+    <string name="widget_music_name">Now playing</string>
+    <string name="widget_music_description">Play, pause, and skip the CloudShelf music queue</string>
+    <string name="widget_music_empty">Play music in CloudShelf to control it here</string>
+    <string name="widget_open">OPEN</string>
+    <string name="widget_open_library">Open Library</string>
+    <string name="widget_open_description">Open CloudShelf</string>
+</resources>

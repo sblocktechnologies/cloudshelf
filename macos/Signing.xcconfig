@@ -1,0 +1,11 @@
+// Default signing for anyone who clones the repo: ad-hoc ("Sign to Run Locally"), no team needed.
+// To sign with your own Apple team, copy Local.xcconfig.example to Local.xcconfig (not tracked by git).
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+// The App Group the app and its widget share. Team builds prefix it with the team ID.
+CLOUDSHELF_APP_GROUP_PREFIX =
+CLOUDSHELF_APP_GROUP = $(CLOUDSHELF_APP_GROUP_PREFIX)com.sblock.cloudshelf
+
+#include? "Local.xcconfig"

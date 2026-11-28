@@ -1,0 +1,22 @@
+# Copy to docker-compose.yml, change the folders on the left of each ":", then run `docker compose up -d`.
+# See docs/public/SETUP.md (SETUP.md in the public repo).
+services:
+  cloudshelf:
+    build: .
+    image: cloudshelf
+    container_name: cloudshelf
+    restart: unless-stopped
+    # The container runs as UID 1000. On a Linux host where `id -u` prints something else, set it here,
+    # for example "1001:1001", so the server can read your config and password files.
+    # Docker Desktop and Colima on a Mac map file owners, so they don't need this.
+    # user: "1000:1000"
+    ports:
+      # Only this computer can connect. Use "8765:8765" to let other devices on your network in.
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ~/CloudShelf/config:/config       # config.json and admin-password.txt (the admin page rewrites config.json)
+      - ~/CloudShelf/data:/data           # catalog database, notebook covers, caches
+      - ~/CloudShelf/books:/media/books:ro
+      - ~/CloudShelf/comics:/media/comics:ro
+      - ~/CloudShelf/music:/media/music:ro
+      - ~/CloudShelf/video:/media/video:ro

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".DisposableSavePickerActivity" android:exported="false" />
+        <activity android:name=".CoreReadAccessProbeActivity" android:exported="false" />
+        <activity android:name=".SaveAccessProbeActivity" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

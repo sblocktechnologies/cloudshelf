@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The full-colour icon as one silhouette: a cloud over a shelf whose opening holds five spines. -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M37,46L71,46Q77,46 77,52L77,74Q77,80 71,80L37,80Q31,80 31,74L31,52Q31,46 37,46ZM37,50L71,50Q73,50 73,52L73,70Q73,72 71,72L37,72Q35,72 35,70L35,52Q35,50 37,50Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M35.73,55.84C30.77,55.84 27.05,52.12 27.05,47.16C27.05,42.82 30.15,39.1 34.49,38.48C34.49,32.9 39.45,28.56 45.03,28.56C48.75,22.98 55.57,20.5 62.39,22.98C67.97,24.84 71.69,29.8 71.69,36C76.65,36 80.99,40.34 80.99,45.92C80.99,51.5 76.65,55.84 71.07,55.84Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M37.6,61L42.2,61L42.2,72L37.6,72ZM45.2,60L49.8,60L49.8,72L45.2,72ZM52.8,62L57.4,62L57.4,72L52.8,72ZM60.4,61L65,61L65,72L60.4,72ZM68,63L72.6,63L72.6,72L68,72Z" />
+</vector>

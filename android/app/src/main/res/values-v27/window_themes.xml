@@ -1,0 +1,57 @@
+<resources>
+    <!--
+      One window style per app theme. Each activity sets the saved theme's style before its window
+      draws (applySavedWindowTheme), and on Android 13 and later the launch screen uses it too, so a
+      cold start never shows Android's light or dark colour before the saved theme.
+    -->
+    <style name="Theme.CloudShelf.Window.Daylight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#0B57D0</item>
+        <item name="android:navigationBarColor">#F7F9FD</item>
+        <item name="android:statusBarColor">#F7F9FD</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F7F9FD</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.CloudShelf.Window.Midnight" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#8AB4FF</item>
+        <item name="android:navigationBarColor">#07111F</item>
+        <item name="android:statusBarColor">#07111F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#07111F</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="Theme.CloudShelf.Window.Paper" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#765A36</item>
+        <item name="android:navigationBarColor">#F6F0E4</item>
+        <item name="android:statusBarColor">#F6F0E4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F6F0E4</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.CloudShelf.Window.Eink" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#3A3A36</item>
+        <item name="android:navigationBarColor">#F2F2EF</item>
+        <item name="android:statusBarColor">#F2F2EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F2F2EF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.CloudShelf.Window.Night" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#C9A66B</item>
+        <item name="android:navigationBarColor">#2B2926</item>
+        <item name="android:statusBarColor">#2B2926</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#2B2926</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
