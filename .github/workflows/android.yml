@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v3
+        # The default list asks for the old 'tools' package, which sdkmanager no longer has.
+        with: { packages: 'platform-tools' }
       - uses: gradle/actions/setup-gradle@v4
       - run: ./android/gradlew -p android testDebugUnitTest lintDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
