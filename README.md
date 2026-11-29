@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/media/hero.png" alt="The CloudShelf Mac app library and the Android shelf of spines, with public-domain books" width="100%"></p>
+<p align="center"><img src="docs/media/shelf-3d.gif" alt="Swiping along the Android shelf: each book turns out of the row of spines to show its cover" width="640"></p>
 
 <h1 align="center">CloudShelf</h1>
 <p align="center"><b>Your books, comics, music, video and games on one shelf you host yourself.</b><br>
@@ -12,7 +12,7 @@ One small Go server keeps the library. A native Android app, a Mac app and brows
 
 <p align="center"><img src="docs/media/demo.gif" alt="Browsing the shelf of spines, opening Great Expectations, turning pages and opening the Display settings on Android" width="300"></p>
 
-> Demo library: 19 public-domain novels from [Standard Ebooks](https://standardebooks.org) with their CC0 covers; the spines are made from each cover's painting. Music: Chopin from Musopen's [Complete Works](https://archive.org/details/musopen-chopin-complete-works-flac) (CC0), with covers made from public-domain paintings by Van Gogh, Renoir, Hokusai, Friedrich, Monet and Turner ([`tools/demo-music`](tools/demo-music/README.md)). Video: Blender open movies *Sintel*, *Elephants Dream* and *Tears of Steel* ([CC BY](https://studio.blender.org/films/), © Blender Foundation). [Watch the video (mp4)](docs/media/demo.mp4): books, then the music library.
+> Demo library: public-domain novels from [Standard Ebooks](https://standardebooks.org) with their CC0 covers; the spines are made from each cover's painting. Music: Chopin from Musopen's [Complete Works](https://archive.org/details/musopen-chopin-complete-works-flac) (CC0), with covers made from public-domain paintings by Van Gogh, Renoir, Hokusai, Friedrich, Monet and Turner ([`tools/demo-music`](tools/demo-music/README.md)). Video: Blender open movies *Sintel*, *Elephants Dream* and *Tears of Steel* ([CC BY](https://studio.blender.org/films/), © Blender Foundation). [Watch the video (mp4)](docs/media/demo.mp4): books, then the music library.
 
 ## Why CloudShelf
 
@@ -34,15 +34,19 @@ One small Go server keeps the library. A native Android app, a Mac app and brows
 |---|---|
 | <img src="docs/media/phone-music.png" width="200"> | <img src="docs/media/phone-music-playing.png" width="200"> |
 
+| Book: turn it with a finger | Book details |
+|---|---|
+| <img src="docs/media/phone-detail-3d.gif" width="300" alt="Dracula's detail page on Android: the 3D book turns into view, is turned to show its spine and back to its cover"> | <img src="docs/media/phone-detail.png" width="200"> |
+
 | Unfolded, dark | Unfolded, light | Unfolded reader |
 |---|---|---|
 | <img src="docs/media/foldable-shelf-dark.png" width="280"> | <img src="docs/media/foldable-shelf-light.png" width="280"> | <img src="docs/media/foldable-reader.png" width="280"> |
 
 **Mac**
 
-| Library | Book |
-|---|---|
-| <img src="docs/media/mac-books.png" width="420"> | <img src="docs/media/mac-detail.png" width="420"> |
+| Library |
+|---|
+| <img src="docs/media/mac-books.png" width="640"> |
 
 | Reader, Daylight | Reader, Midnight |
 |---|---|

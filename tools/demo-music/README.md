@@ -15,7 +15,8 @@ Six Chopin albums for the README shots and demo video: CC0 recordings from Musop
 
 `paintings.txt` has each painting's Commons file. `tracks.txt` lists the album and Musopen file name of each track. Musopen's own title tags
 name the wrong piece on several files, so titles come from the file names. `covers.py`
-makes a 1400 px cover from each painting (`paint/<Album>.jpg`): a cream band with the
-composer and title, the painting below.
+makes a 1400 px square cover from each painting (`paint/<Album>.jpg`): the painting
+full-bleed, with "CHOPIN" and the album title in large white type at the top left, so
+the text stays readable at thumbnail size.
 
 Folder layout the server reads: `music/Frédéric Chopin/<Album>/NN Title.mp3` plus `cover.jpg`.

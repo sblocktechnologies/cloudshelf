@@ -98,7 +98,7 @@ CloudShelf music source files on Windows stay read-only. Transcoding is not part
 - [x] Release the native CBZ/PDF reader with scroll, page, spread, manga, zoom, progress, offline, process restoration, and signed-upgrade support.
 - [ ] Integrate a maintained EPUB engine and validate typography, chapters, bookmarks, search, progress, and offline reading with real book fixtures. (The app's own text reader has since covered all of these but search.)
 - [x] Add source-hash-bound detached audiobook packages, authenticated Range streaming, Media3 background narration, and sentence/word read-along highlighting without changing EPUB files.
-- [ ] Promote narration support and validate audio synchronization and highlighting on a phone. HPMOR Books 2 and 3 and Frankenstein have packages; books above ten hours need a two-part alignment.
+- [ ] Promote narration support and validate audio synchronization and highlighting on a phone. All six HPMOR books and Frankenstein have packages; books above ten hours need a two-part alignment, and every alignment needs a per-chapter check for collapsed timings.
 - [x] Complete portrait, folded, unfolded, and physical-controller visual review before releasing this milestone.
 
 The native reader is the only Android path for CBZ and PDF, with one Room-backed offline store. The dormant Android WebView implementation and copied server web assets were removed after native-reader validation. The server web client remains available as a server feature. See `docs/collection-experience.md` and `docs/native-reader-validation.md` for boundaries and evidence.
