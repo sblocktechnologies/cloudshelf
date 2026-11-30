@@ -12,7 +12,9 @@ One small Go server keeps the library. A native Android app, a Mac app and brows
 
 <p align="center"><img src="docs/media/demo.gif" alt="Browsing the shelf of spines, opening Great Expectations, turning pages and opening the Display settings on Android" width="300"></p>
 
-> Demo library: public-domain novels from [Standard Ebooks](https://standardebooks.org) with their CC0 covers; the spines are made from each cover's painting. Music: Chopin from Musopen's [Complete Works](https://archive.org/details/musopen-chopin-complete-works-flac) (CC0), with covers made from public-domain paintings by Van Gogh, Renoir, Hokusai, Friedrich, Monet and Turner ([`tools/demo-music`](tools/demo-music/README.md)). Video: Blender open movies *Sintel*, *Elephants Dream* and *Tears of Steel* ([CC BY](https://studio.blender.org/films/), © Blender Foundation). [Watch the video (mp4)](docs/media/demo.mp4): books, then the music library.
+> Demo library: public-domain novels from [Standard Ebooks](https://standardebooks.org) with their CC0 covers; the spines are made from each cover's painting. Music: Chopin from Musopen's [Complete Works](https://archive.org/details/musopen-chopin-complete-works-flac) (CC0), with covers made from public-domain paintings by Van Gogh, Renoir, Hokusai, Friedrich, Monet and Turner ([`tools/demo-music`](tools/demo-music/README.md)). Video: Blender open movies *Sintel*, *Elephants Dream* and *Tears of Steel* ([CC BY](https://studio.blender.org/films/), © Blender Foundation). The video below shows the books, then the music library ([mp4 file](docs/media/demo.mp4)).
+
+https://github.com/user-attachments/assets/b928be25-fbf6-4b61-803c-6f5a7e26147a
 
 ## Why CloudShelf
 
