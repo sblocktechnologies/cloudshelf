@@ -44,6 +44,12 @@ https://github.com/user-attachments/assets/b928be25-fbf6-4b61-803c-6f5a7e26147a
 |---|---|---|
 | <img src="docs/media/foldable-shelf-dark.png" width="280"> | <img src="docs/media/foldable-shelf-light.png" width="280"> | <img src="docs/media/foldable-reader.png" width="280"> |
 
+**iPhone and iPad**
+
+| Shelf | Shelf, dark | Book details | iPad |
+|---|---|---|---|
+| <img src="docs/media/ios-shelf-light.png" width="160"> | <img src="docs/media/ios-shelf-dark.png" width="160"> | <img src="docs/media/ios-detail.png" width="160"> | <img src="docs/media/ipad-shelf.png" width="240"> |
+
 **Mac**
 
 | Library |
