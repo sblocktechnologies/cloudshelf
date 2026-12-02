@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The TV launcher banner (320 x 180 dp): the app icon's art on its background color. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="@color/cloudshelf_icon_background" /></item>
+    <item android:width="180dp" android:height="180dp" android:gravity="center"
+        android:drawable="@drawable/app_icon_foreground" />
+</layer-list>

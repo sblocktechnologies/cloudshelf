@@ -108,14 +108,16 @@ class GameActions(private val context: Context) {
             "dolphin" -> dolphinLaunchIntent(context.contentResolver, primary.name, primaryUri, launcher)
             else -> error("Unsupported launcher: ${launcher.type}")
         }
-        check(intent.resolveActivity(context.packageManager) != null) { "${launcher.displayName} cannot open games on this device" }
+        check(canResolve(context, intent)) { "${launcher.displayName} cannot open games on this device" }
         return intent
     }
 
     private fun isActivityResolvable(launcher: GameLauncherContract): Boolean =
-        Intent(launcher.action).setComponent(ComponentName(launcher.packageName, launcher.activityName))
-            .resolveActivity(context.packageManager) != null
+        canResolve(context, Intent(launcher.action).setComponent(ComponentName(launcher.packageName, launcher.activityName)))
 }
+
+/** Intent.resolveActivity returns an explicit component without checking that its app is installed. */
+internal fun canResolve(context: Context, intent: Intent): Boolean = context.packageManager.resolveActivity(intent, 0) != null
 
 internal data class LocalLaunchFile(val id: String, val name: String, val uri: String)
 

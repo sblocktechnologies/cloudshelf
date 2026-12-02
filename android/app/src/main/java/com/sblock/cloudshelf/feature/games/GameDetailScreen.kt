@@ -151,9 +151,7 @@ private fun CoreDialog(context: Context, details: MediaDetails.Game, dismiss: ()
     val preferences = remember { context.getSharedPreferences("cloudshelf_settings", Context.MODE_PRIVATE) }
     val availableLaunchers = remember {
         retroArchContracts().filter { launcher ->
-            Intent(launcher.action)
-                .setComponent(ComponentName(launcher.packageName, launcher.activityName))
-                .resolveActivity(context.packageManager) != null
+            canResolve(context, Intent(launcher.action).setComponent(ComponentName(launcher.packageName, launcher.activityName)))
         }
     }
     var core by remember { mutableStateOf(preferences.getString("core_${details.platformId}", details.suggestedCore).orEmpty()) }

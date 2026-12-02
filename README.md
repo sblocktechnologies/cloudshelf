@@ -2,7 +2,7 @@
 
 <h1 align="center">CloudShelf</h1>
 <p align="center"><b>Your books, comics, music, video and games on one shelf you host yourself.</b><br>
-One small Go server keeps the library. A native Android app, an iPhone and iPad app, a Mac app and browser players read, play and download from it.</p>
+One small Go server keeps the library. A native Android app (phones, tablets and Google TV), an iPhone and iPad app, a Mac app and browser players read, play and download from it.</p>
 
 <p align="center">Made to be changed: ask a coding agent to add a media type, a theme or a shelf. See <a href="#make-it-yours-with-a-coding-agent">Make it yours with a coding agent</a>.</p>
 

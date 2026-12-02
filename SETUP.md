@@ -298,6 +298,10 @@ Press **Save**. The app asks the server for its libraries with the token before 
 
 To change the server later, open **More** in the bottom bar and tap **Server**.
 
+### Android TV and Google TV
+
+The same app runs on Android TV and Google TV boxes and shows up on their home screens. Install it with `adb` over the network (turn on Wireless debugging in the box's developer options). For games, install RetroArch from the Play Store: its Play version includes the cores. Google TV has no folder picker, so the app keeps downloaded games in its own storage instead of asking for a folder. For the same reason it can't reach RetroArch's save folder, so on a TV box game saves stay on the box and are not backed up to the server.
+
 ## Reach it away from home
 
 Keep CloudShelf on a private network. It has a single token and no accounts, so don't put it on the open internet.

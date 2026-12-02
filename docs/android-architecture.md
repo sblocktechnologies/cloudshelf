@@ -42,7 +42,7 @@ EPUB, comic, and notebook activities count visible use in ten-minute interaction
 
 ## Games
 
-`GameDownloadWorker` downloads every canonical file in order, supports HTTP Range resume, verifies size and SHA-256, and only publishes local URIs after the full group verifies. `GameStorage` keeps relative paths below a user-selected SAF tree. `GameActions` owns launcher dispatch. RetroArch games retain task-scoped read grants for the descriptor and grouped siblings, plus per-platform cores. PlayStation 2 ISO items launch the official Play! `MainActivity` with `ACTION_VIEW`, the verified local content URI, and a read grant.
+`GameDownloadWorker` downloads every canonical file in order, supports HTTP Range resume, verifies size and SHA-256, and only publishes local URIs after the full group verifies. `GameStorage` keeps relative paths below a user-selected SAF tree. Where Android has no folder picker (Google TV answers `ACTION_OPEN_DOCUMENT_TREE` with a stub), `GameStorage` uses `AppGameFolderProvider` instead: a document tree over the app's private `files/game-folder`, so downloads and launches take the same path. It lists no roots, so it never appears in other apps' pickers. Play then launches RetroArch games without a save binding, because the RetroArch folder can't be granted either. `GameActions` owns launcher dispatch. RetroArch games retain task-scoped read grants for the descriptor and grouped siblings, plus per-platform cores. PlayStation 2 ISO items launch the official Play! `MainActivity` with `ACTION_VIEW`, the verified local content URI, and a read grant.
 
 ### RetroArch CUE path compatibility
 
@@ -52,7 +52,7 @@ The workaround rejects traversal and malformed paths. It reports an error before
 
 ### RetroArch Android target
 
-CloudShelf supports `com.retroarch.aarch64` and `com.retroarch`. An explicit app selection is never silently redirected. Without a selection, it preserves the prior `com.retroarch.aarch64` preference when available, otherwise uses the resolvable stable package. The target device uses a custom RetroArch 1.22.2 release that forwards Android input-device removal events to native autoconfiguration. This makes the touch overlay hide when a gamepad connects and return when it disconnects during gameplay. The connect, disconnect, and reconnect cycle passed with CloudShelf-launched GBC gameplay. The APK, source patch, configuration, and media backup are stored at a local backup folder. An official nightly cannot update this custom package in place because its signing certificate differs.
+CloudShelf supports `com.retroarch.aarch64` and `com.retroarch`. An explicit app selection is never silently redirected. Without a selection, it preserves the prior `com.retroarch.aarch64` preference when available, otherwise uses the stable package. "Resolvable" means `PackageManager.resolveActivity` finds the activity: `Intent.resolveActivity` returns an explicit component even when its app is not installed. The target device uses a custom RetroArch 1.22.2 release that forwards Android input-device removal events to native autoconfiguration. This makes the touch overlay hide when a gamepad connects and return when it disconnects during gameplay. The connect, disconnect, and reconnect cycle passed with CloudShelf-launched GBC gameplay. The APK, source patch, configuration, and media backup are stored at a local backup folder. An official nightly cannot update this custom package in place because its signing certificate differs.
 
 ## Reading
 

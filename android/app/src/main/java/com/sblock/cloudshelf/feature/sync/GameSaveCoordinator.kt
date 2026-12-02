@@ -6,6 +6,7 @@ import android.net.Uri
 import com.sblock.cloudshelf.core.model.MediaDetails
 import com.sblock.cloudshelf.core.model.MediaItem
 import com.sblock.cloudshelf.data.download.GameStorage
+import com.sblock.cloudshelf.data.download.hasFolderPicker
 import com.sblock.cloudshelf.feature.games.packageResumedSince
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,7 +59,7 @@ internal class GameSaveCoordinator(private val context: Context, private val syn
         return listOfNotNull(primary.name.substringBeforeLast('.'), primary.localUri?.let(Uri::parse)?.encodedPath?.substringAfterLast('/')?.substringBeforeLast('.'))
             .filter { safeSaveMapping(it) && '/' !in it }.distinct()
     }
-    fun needsRetroArchFolder(itemId: String): Boolean = binding(itemId) == null && SafSaveTree.rememberedRetroArchRoot(context) == null
+    fun needsRetroArchFolder(itemId: String): Boolean = binding(itemId) == null && SafSaveTree.rememberedRetroArchRoot(context) == null && hasFolderPicker(context)
 
     /** Play turns backups on for an unbound game: the remembered RetroArch grant,
      * the launch core's folders, and the suggested basenames. A stable capture
@@ -67,6 +68,9 @@ internal class GameSaveCoordinator(private val context: Context, private val syn
         if ((item.details as? MediaDetails.Game)?.launchType != "retroarch") return
         withContext(Dispatchers.IO) {
             if (binding(item.id) != null) return@withContext
+            // Without a folder picker Android cannot grant the RetroArch folder,
+            // so the game plays with RetroArch's own local saves and no backups.
+            if (SafSaveTree.rememberedRetroArchRoot(context) == null && !hasFolderPicker(context)) return@withContext
             try {
                 val root = SafSaveTree.rememberedRetroArchRoot(context) ?: error("Press Play on the game's page and choose the RetroArch folder once.")
                 val (states, saves) = SafSaveTree.coreFolders(context, root, intent.getStringExtra("LIBRETRO")?.substringAfterLast('/'))

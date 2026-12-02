@@ -12,6 +12,7 @@ class GameStorage(private val context: Context) {
 
     var treeUri: Uri?
         get() = preferences.getString(KEY_TREE, null)?.let(Uri::parse)
+            ?: AppGameFolderProvider.treeUri(context).takeUnless { hasFolderPicker(context) }
         set(value) { preferences.edit().putString(KEY_TREE, value?.toString()).apply() }
 
     fun persistTree(uri: Uri) {
