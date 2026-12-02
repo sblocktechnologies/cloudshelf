@@ -1,4 +1,3 @@
-import AppKit
 import SceneKit
 import SwiftUI
 
@@ -37,7 +36,7 @@ nonisolated enum PackageKind: Equatable, Sendable {
         case .comic: return .book(hardback: false)
         case .notebook: return .book(hardback: true)
         case .music: return .jewelCase(tray: 0xBAC5CA)
-        case .anime: return .keepCase(plastic: 0x244E68)
+        case .anime, .movie: return .keepCase(plastic: 0x244E68)
         case .game:
             switch platform?.lowercased() {
             case "ps2": return .keepCase(plastic: 0x102B56)
@@ -60,9 +59,9 @@ struct PackageModel {
     let kind: PackageKind
     let size: PhysicalSize
     let title: String
-    var front: NSImage?
-    var spine: NSImage?
-    var back: NSImage?
+    var front: PlatformImage?
+    var spine: PlatformImage?
+    var back: PlatformImage?
     /// The front art's own panel inside its image (a jewel case's booklet sits right of the hinge).
     var frontPanel: PanelBounds?
     var spinePanel: PanelBounds?
@@ -89,7 +88,7 @@ enum PackageScene {
 
     static func build(_ model: PackageModel) -> Built {
         let scene = SCNScene()
-        scene.background.contents = NSColor.clear
+        scene.background.contents = PlatformColor.clear
         let w = model.size.widthMm, h = model.size.heightMm, d = max(model.size.depthMm, 2)
         let turntable = SCNNode()
         let tilt = SCNNode()
@@ -107,7 +106,7 @@ enum PackageScene {
         light.light = SCNLight()
         light.light?.type = .directional
         light.light?.intensity = 1050
-        light.light?.color = NSColor(white: 1, alpha: 1)
+        light.light?.color = PlatformColor(white: 1, alpha: 1)
         light.eulerAngles = SCNVector3(-0.62, 0.55, 0)
         scene.rootNode.addChildNode(light)
         let ambient = SCNNode()
@@ -125,8 +124,8 @@ enum PackageScene {
         camera.position = SCNVector3(0, h * 0.10, reach)
         camera.look(at: SCNVector3(0, -h * 0.02, 0))
         scene.rootNode.addChildNode(camera)
-        turntable.eulerAngles.y = restYaw
-        tilt.eulerAngles.x = restPitch
+        turntable.eulerAngles.y = SCNFloat(restYaw)
+        tilt.eulerAngles.x = SCNFloat(restPitch)
         return Built(scene: scene, turntable: turntable, tilt: tilt, camera: camera)
     }
 
@@ -141,7 +140,7 @@ enum PackageScene {
         let back = image(model.back, panel: nil, aspect: w / h)
         let edge = material(coverColor.blended(withFraction: 0.25, of: .black) ?? coverColor, shine: 0.15)
 
-        let boards = [(z: d / 2 - board / 2, art: front as NSImage?, outer: 0), (z: -d / 2 + board / 2, art: back, outer: 2)]
+        let boards = [(z: d / 2 - board / 2, art: front as PlatformImage?, outer: 0), (z: -d / 2 + board / 2, art: back, outer: 2)]
         for b in boards {
             let box = SCNBox(width: w, height: h, length: board, chamferRadius: hardback ? 0.6 : 0.15)
             var materials = Array(repeating: edge, count: 6)
@@ -154,7 +153,7 @@ enum PackageScene {
         // The page block, inset from the boards' edges and the spine.
         let blockW = w - overhang - 1.2, blockH = h - 2 * overhang, blockD = d - 2 * board
         let pages = SCNBox(width: blockW, height: blockH, length: blockD, chamferRadius: 0.3)
-        let paper = material(NSColor(srgbRed: 0.94, green: 0.91, blue: 0.84, alpha: 1), shine: 0)
+        let paper = material(PlatformColor(srgbRed: 0.94, green: 0.91, blue: 0.84, alpha: 1), shine: 0)
         let foreEdge = material(pageEdges(size: CGSize(width: 512, height: 64), vertical: true), shine: 0.02)
         let topEdge = material(pageEdges(size: CGSize(width: 512, height: 64), vertical: false), shine: 0.02)
         pages.materials = [paper, foreEdge, paper, paper, topEdge, topEdge]
@@ -168,7 +167,7 @@ enum PackageScene {
         parent.addChildNode(spine)
     }
 
-    private static func addKeepCase(_ model: PackageModel, plastic: NSColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
+    private static func addKeepCase(_ model: PackageModel, plastic: PlatformColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
         let front = image(model.front, panel: model.frontPanel, aspect: w / h) ?? generatedFace(model.title, color: plastic, size: CGSize(width: w, height: h))
         let spineArt = image(model.spine, panel: model.spinePanel, aspect: d / h, extend: true) ?? generatedSpine(model.title, color: plastic, size: CGSize(width: d, height: h))
         let back = image(model.back, panel: nil, aspect: w / h)
@@ -183,7 +182,7 @@ enum PackageScene {
         parent.addChildNode(SCNNode(geometry: sleeve))
     }
 
-    private static func addJewelCase(_ model: PackageModel, tray: NSColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
+    private static func addJewelCase(_ model: PackageModel, tray: PlatformColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
         let panel = model.frontPanel ?? PanelBounds(left: 0.145, top: 0.02, right: 0.99, bottom: 0.98)
         let bookletW = w * (panel.right - panel.left), bookletH = h * (panel.bottom - panel.top)
         let booklet = image(model.front, panel: nil, aspect: bookletW / bookletH)
@@ -223,7 +222,7 @@ enum PackageScene {
         }
     }
 
-    private static func addBox(_ model: PackageModel, material base: NSColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
+    private static func addBox(_ model: PackageModel, material base: PlatformColor, to parent: SCNNode, w: Double, h: Double, d: Double) {
         let front = image(model.front, panel: model.frontPanel, aspect: w / h) ?? generatedFace(model.title, color: base, size: CGSize(width: w, height: h))
         let spineArt = image(model.spine, panel: model.spinePanel, aspect: d / h, extend: true) ?? generatedSpine(model.title, color: base, size: CGSize(width: d, height: h))
         let back = image(model.back, panel: nil, aspect: w / h)
@@ -254,7 +253,7 @@ enum PackageScene {
     // MARK: Pieces
 
     /// The spine as narrow lit strips along an arc, from the back board (texture left) to the front.
-    private static func curvedSpine(height: Double, depth: Double, bulge: Double, art: NSImage) -> SCNGeometry {
+    private static func curvedSpine(height: Double, depth: Double, bulge: Double, art: PlatformImage) -> SCNGeometry {
         let steps = 8
         var vertices: [SCNVector3] = [], normals: [SCNVector3] = [], uvs: [CGPoint] = []
         for i in 0...steps {
@@ -293,7 +292,7 @@ enum PackageScene {
         let m = SCNMaterial()
         m.lightingModel = .blinn
         m.diffuse.contents = contents
-        m.specular.contents = NSColor(white: shine, alpha: 1)
+        m.specular.contents = PlatformColor(white: shine, alpha: 1)
         m.shininess = 0.35
         m.locksAmbientWithDiffuse = true
         return m
@@ -302,12 +301,12 @@ enum PackageScene {
     private static func clearPlastic(alpha: Double) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .blinn
-        m.diffuse.contents = NSColor(white: 1, alpha: 1)
+        m.diffuse.contents = PlatformColor(white: 1, alpha: 1)
         m.transparency = alpha
-        m.specular.contents = NSColor(white: 1, alpha: 1)
+        m.specular.contents = PlatformColor(white: 1, alpha: 1)
         m.shininess = 0.85
         m.fresnelExponent = 1.6
-        m.reflective.contents = NSColor(white: 0.25, alpha: 1)
+        m.reflective.contents = PlatformColor(white: 0.25, alpha: 1)
         m.transparencyMode = .dualLayer
         m.writesToDepthBuffer = false
         m.blendMode = .alpha
@@ -324,23 +323,23 @@ enum PackageScene {
         return m
     }
 
-    static func color(_ rgb: UInt32) -> NSColor {
-        NSColor(srgbRed: Double((rgb >> 16) & 0xff) / 255, green: Double((rgb >> 8) & 0xff) / 255, blue: Double(rgb & 0xff) / 255, alpha: 1)
+    static func color(_ rgb: UInt32) -> PlatformColor {
+        PlatformColor(srgbRed: Double((rgb >> 16) & 0xff) / 255, green: Double((rgb >> 8) & 0xff) / 255, blue: Double(rgb & 0xff) / 255, alpha: 1)
     }
 
     // MARK: Images
 
     /// One face's art at the face's shape. Covers are center-cropped. With `extend` (spines), nothing is cut:
     /// the whole art is fitted and its outermost row or column fills the space left (`SpineArt.extended`).
-    static func image(_ source: NSImage?, panel: PanelBounds?, aspect: Double, extend: Bool = false) -> NSImage? {
-        guard let source, let cg = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+    static func image(_ source: PlatformImage?, panel: PanelBounds?, aspect: Double, extend: Bool = false) -> PlatformImage? {
+        guard let source, let cg = source.platformCGImage else { return nil }
         var rect = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)
         if let p = panel {
             rect = CGRect(x: p.left * rect.width, y: p.top * rect.height, width: (p.right - p.left) * rect.width, height: (p.bottom - p.top) * rect.height)
         }
         if extend {
             guard let art = cg.cropping(to: rect.integral), let filled = SpineArt.extended(art, aspect: aspect) else { return nil }
-            return NSImage(cgImage: filled, size: NSSize(width: filled.width, height: filled.height))
+            return PlatformImage(pixels: filled)
         }
         if rect.height > 0, aspect > 0 {
             let current = rect.width / rect.height
@@ -353,69 +352,66 @@ enum PackageScene {
             }
         }
         guard let cropped = cg.cropping(to: rect.integral) else { return nil }
-        return NSImage(cgImage: cropped, size: NSSize(width: cropped.width, height: cropped.height))
+        return PlatformImage(pixels: cropped)
     }
 
-    static func averageColor(_ image: NSImage?) -> NSColor? {
-        guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    static func averageColor(_ image: PlatformImage?) -> PlatformColor? {
+        guard let image, let cg = image.platformCGImage,
               let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .medium
         context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         guard let p = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        return NSColor(srgbRed: Double(p[0]) / 255, green: Double(p[1]) / 255, blue: Double(p[2]) / 255, alpha: 1)
+        return PlatformColor(srgbRed: Double(p[0]) / 255, green: Double(p[1]) / 255, blue: Double(p[2]) / 255, alpha: 1)
     }
 
-    private static func generatedFace(_ title: String, color: NSColor, size: CGSize) -> NSImage {
+    private static func generatedFace(_ title: String, color: PlatformColor, size: CGSize) -> PlatformImage {
         let scale = 1024 / max(size.width, size.height)
         let pixel = CGSize(width: size.width * scale, height: size.height * scale)
-        return NSImage(size: pixel, flipped: false) { rect in
-            let base = NSColor(hue: stableHue(title), saturation: 0.45, brightness: 0.40, alpha: 1)
-            NSGradient(starting: base, ending: base.blended(withFraction: 0.45, of: .black) ?? base)?.draw(in: rect, angle: -90)
+        return Drawing.image(size: pixel) { rect in
+            let base = PlatformColor(hue: stableHue(title), saturation: 0.45, brightness: 0.40, alpha: 1)
+            Drawing.gradient([base, base.blended(withFraction: 0.45, of: .black) ?? base], in: rect, angle: -90)
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             let text = NSAttributedString(string: title, attributes: [
-                .font: NSFont(name: "Georgia-Bold", size: pixel.width * 0.09) ?? .boldSystemFont(ofSize: pixel.width * 0.09),
-                .foregroundColor: NSColor(white: 1, alpha: 0.9), .paragraphStyle: style])
-            text.draw(with: rect.insetBy(dx: pixel.width * 0.1, dy: pixel.height * 0.2), options: [.usesLineFragmentOrigin])
-            return true
+                .font: PlatformFont(name: "Georgia-Bold", size: pixel.width * 0.09) ?? .boldSystemFont(ofSize: pixel.width * 0.09),
+                .foregroundColor: PlatformColor(white: 1, alpha: 0.9), .paragraphStyle: style])
+            Drawing.text(text, in: rect.insetBy(dx: pixel.width * 0.1, dy: pixel.height * 0.2))
         }
     }
 
-    private static func generatedSpine(_ title: String, color: NSColor, size: CGSize) -> NSImage {
+    private static func generatedSpine(_ title: String, color: PlatformColor, size: CGSize) -> PlatformImage {
         let pixel = CGSize(width: max(size.width / size.height * 1024, 24), height: 1024)
-        return NSImage(size: pixel, flipped: false) { rect in
-            let base = NSColor(hue: stableHue(title), saturation: 0.45, brightness: 0.34, alpha: 1)
+        return Drawing.image(size: pixel) { rect in
+            let base = PlatformColor(hue: stableHue(title), saturation: 0.45, brightness: 0.34, alpha: 1)
             base.setFill()
-            rect.fill()
-            guard let context = NSGraphicsContext.current?.cgContext else { return true }
+            Drawing.fill(rect)
+            guard let context = Drawing.context else { return }
             context.translateBy(x: rect.midX, y: rect.midY)
             context.rotate(by: -.pi / 2)
-            let font = NSFont(name: "Georgia-Bold", size: min(pixel.width * 0.42, 40)) ?? .boldSystemFont(ofSize: 20)
-            let text = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(white: 1, alpha: 0.88)])
+            let font = PlatformFont(name: "Georgia-Bold", size: min(pixel.width * 0.42, 40)) ?? .boldSystemFont(ofSize: 20)
+            let text = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: PlatformColor(white: 1, alpha: 0.88)])
             let bounds = text.size()
-            text.draw(at: CGPoint(x: -min(bounds.width, pixel.height * 0.9) / 2, y: -bounds.height / 2))
-            return true
+            Drawing.text(text, at: CGPoint(x: -min(bounds.width, pixel.height * 0.9) / 2, y: -bounds.height / 2))
         }
     }
 
     /// Fine uneven lines for page edges, darker near the boards.
-    private static func pageEdges(size: CGSize, vertical: Bool) -> NSImage {
-        NSImage(size: size, flipped: false) { rect in
-            NSColor(srgbRed: 0.93, green: 0.90, blue: 0.82, alpha: 1).setFill()
-            rect.fill()
+    private static func pageEdges(size: CGSize, vertical: Bool) -> PlatformImage {
+        Drawing.image(size: size) { rect in
+            PlatformColor(srgbRed: 0.93, green: 0.90, blue: 0.82, alpha: 1).setFill()
+            Drawing.fill(rect)
             var generator = SeededLines(seed: 7)
             let count = 140
             for i in 0..<count {
                 let t = Double(i) / Double(count)
                 let shade = 0.55 + 0.35 * generator.next()
-                NSColor(srgbRed: 0.70 * shade + 0.2, green: 0.66 * shade + 0.2, blue: 0.58 * shade + 0.18, alpha: 0.55).setFill()
+                PlatformColor(srgbRed: 0.70 * shade + 0.2, green: 0.66 * shade + 0.2, blue: 0.58 * shade + 0.18, alpha: 0.55).setFill()
                 // Lines run along the page planes: across the strip for the fore-edge, along it for the top.
-                if vertical { NSRect(x: 0, y: t * rect.height, width: rect.width, height: 0.6).fill() }
-                else { NSRect(x: 0, y: t * rect.height, width: rect.width, height: 0.6).fill() }
+                if vertical { Drawing.fill(CGRect(x: 0, y: t * rect.height, width: rect.width, height: 0.6)) }
+                else { Drawing.fill(CGRect(x: 0, y: t * rect.height, width: rect.width, height: 0.6)) }
             }
-            NSGradient(colors: [NSColor(white: 0, alpha: 0.22), .clear, .clear, NSColor(white: 0, alpha: 0.22)])?.draw(in: rect, angle: 90)
-            return true
+            Drawing.gradient([PlatformColor(white: 0, alpha: 0.22), .clear, .clear, PlatformColor(white: 0, alpha: 0.22)], in: rect, angle: 90)
         }
     }
 
@@ -436,9 +432,9 @@ enum PackageScene {
     }
 
     /// Renders the object without a window: for previews and tests, and the first frame.
-    static func snapshot(_ model: PackageModel, size: CGSize, yaw: Double = restYaw) -> NSImage? {
+    static func snapshot(_ model: PackageModel, size: CGSize, yaw: Double = restYaw) -> PlatformImage? {
         let built = build(model)
-        built.turntable.eulerAngles.y = yaw
+        built.turntable.eulerAngles.y = SCNFloat(yaw)
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
         let renderer = SCNRenderer(device: device, options: nil)
         renderer.scene = built.scene
@@ -459,20 +455,23 @@ private struct SeededLines {
 
 /// The object on the details page: turns into view on open, follows a drag (sideways turns, up and down
 /// tilts up to 16 degrees and eases back), and keeps turning when let go until friction stops it.
-struct PackageObjectView: NSViewRepresentable {
+struct PackageObjectView: PlatformViewRepresentable {
     let model: PackageModel
 
-    func makeNSView(context: Context) -> PackageSCNView {
+    func makePlatformView(context: Context) -> PackageSCNView {
         let view = PackageSCNView(frame: .zero, options: nil)
         view.backgroundColor = .clear
         view.antialiasingMode = .multisampling4X
         view.preferredFramesPerSecond = 120
-        view.setAccessibilityLabel("Interactive physical package")
+        view.setPlatformAccessibilityLabel("Interactive physical package")
         view.setModel(model)
+        #if !os(macOS)
+        view.installDrag()
+        #endif
         return view
     }
 
-    func updateNSView(_ view: PackageSCNView, context: Context) {
+    func updatePlatformView(_ view: PackageSCNView, context: Context) {
         if view.modelIdentity != model.identity { view.setModel(model, intro: false) }
     }
 }
@@ -490,13 +489,14 @@ final class PackageSCNView: SCNView, SCNSceneRendererDelegate {
         scene = built.scene
         pointOfView = built.camera
         delegate = self
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduce = Platform.reduceMotion
         motion.reset(intro: intro && !reduce)
         isPlaying = true
         loops = true
     }
 
     // Drags turn the object; it keeps the last speed when let go.
+    #if os(macOS)
     override func mouseDown(with event: NSEvent) { motion.grab() }
 
     override func mouseDragged(with event: NSEvent) {
@@ -516,6 +516,38 @@ final class PackageSCNView: SCNView, SCNSceneRendererDelegate {
             super.scrollWheel(with: event)
         }
     }
+    #else
+    private var lastDrag = CGPoint.zero
+
+    /// A sideways drag turns the object. One that starts up or down is left to the page's scrolling.
+    func installDrag() {
+        guard gestureRecognizers?.contains(where: { $0 is UIPanGestureRecognizer }) != true else { return }
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
+        pan.maximumNumberOfTouches = 1
+        addGestureRecognizer(pan)
+    }
+
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(recognizer) }
+        let velocity = pan.velocity(in: self)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    @objc private func dragged(_ pan: UIPanGestureRecognizer) {
+        let point = pan.translation(in: self)
+        switch pan.state {
+        case .began:
+            motion.grab()
+            lastDrag = point
+        case .changed:
+            motion.drag(dx: point.x - lastDrag.x, dy: point.y - lastDrag.y, time: ProcessInfo.processInfo.systemUptime)
+            lastDrag = point
+        default:
+            motion.release()
+        }
+        isPlaying = true
+    }
+    #endif
 
     /// Runs on SceneKit's render thread, where changing the nodes is allowed.
     nonisolated func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -551,8 +583,8 @@ final class PackageSCNView: SCNView, SCNSceneRendererDelegate {
         func advance(time: TimeInterval) -> Bool {
             let (yaw, pitch, moving) = step(time: time)
             lock.lock()
-            turntable?.eulerAngles.y = yaw
-            tilt?.eulerAngles.x = pitch
+            turntable?.eulerAngles.y = SCNFloat(yaw)
+            tilt?.eulerAngles.x = SCNFloat(pitch)
             settled = !moving
             lock.unlock()
             return moving
@@ -637,7 +669,7 @@ struct PackageObject: View {
     var spinePanel: PanelBounds? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.packageStill) private var still
-    @State private var images: (front: NSImage?, spine: NSImage?, back: NSImage?) = (nil, nil, nil)
+    @State private var images: (front: PlatformImage?, spine: PlatformImage?, back: PlatformImage?) = (nil, nil, nil)
 
     var body: some View {
         let model = PackageModel(kind: kind, size: size, title: title,
@@ -647,7 +679,7 @@ struct PackageObject: View {
             if let still {
                 // A picture of the object at rest, for rendering a page without a window.
                 if let image = PackageScene.snapshot(model, size: still.size) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    Image(platformImage: image).resizable().aspectRatio(contentMode: .fit)
                 }
             } else {
                 PackageObjectView(model: model)
@@ -667,9 +699,9 @@ struct PackageObject: View {
 /// Draws the details page's object as a still picture with the given art, for page renders in tests.
 struct PackageStill {
     var size = CGSize(width: 640, height: 640)
-    var images: [URL: NSImage] = [:]
+    var images: [URL: PlatformImage] = [:]
 
-    func art(_ url: URL?) -> NSImage? { url.flatMap { images[$0] } }
+    func art(_ url: URL?) -> PlatformImage? { url.flatMap { images[$0] } }
 }
 
 extension EnvironmentValues {

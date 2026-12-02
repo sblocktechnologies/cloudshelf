@@ -3,6 +3,15 @@ import SwiftUI
 enum BookLayoutChoice: String, CaseIterable, Identifiable {
     case automatic = "Book Default", horizontal = "Horizontal", vertical = "Vertical Japanese"
     var id: String { rawValue }
+
+    /// The same choice under Android's names, for the shared layout rule.
+    var selection: ReaderLayoutSelection {
+        switch self {
+        case .automatic: .bookDefault
+        case .horizontal: .horizontal
+        case .vertical: .verticalJapanese
+        }
+    }
 }
 
 struct BookReaderView: View {
@@ -13,6 +22,15 @@ struct BookReaderView: View {
     @State private var message: String?
 
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
+        // The iOS text reader opens the file itself, with Android's loading screen and checks.
+        BookReaderScreen(item: item)
+        #endif
+    }
+
+    private var macBody: some View {
         Group {
             if let localURL, let file = item.primaryFile {
                 EpubReaderView(item: item, url: localURL, sha: file.sha256)
@@ -22,7 +40,7 @@ struct BookReaderView: View {
                 LoadingView(title: "Opening \(item.title)", detail: "Downloading the book", progress: progress)
             }
         }
-        .frame(minWidth: 600, minHeight: 500)
+        .windowMinSize(width: 600, height: 500)
         .task { await download() }
     }
 
@@ -30,14 +48,32 @@ struct BookReaderView: View {
         app.recents.record(item.id)
         // A verified offline copy opens without the network.
         if let offline = app.offline.localPrimary(item) { localURL = offline; return }
-        guard let client = app.client, let file = item.primaryFile else { message = "This book has no file."; return }
+        guard item.primaryFile != nil else { message = "This book has no file."; return }
         do {
-            localURL = try await Downloads.verifiedCopy(of: file, in: "books", client: client) { value in
+            // The offline store keeps the copy, so the book opens without the network next time.
+            localURL = try await app.offline.open(item) { value in
                 Task { @MainActor in progress = value }
             }
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+/// A PDF's text edition in the text reader: the Mac's window reader, or the iOS reader screen.
+struct BookTextEditionView: View {
+    let item: MediaItem
+    let url: URL
+    /// The PDF's SHA-256, which the place is synced under.
+    let sha: String
+    let pdf: PDFTextBinding
+
+    var body: some View {
+        #if os(macOS)
+        EpubReaderView(item: item, url: url, sha: sha, pdf: pdf)
+        #else
+        BookReaderScreen(item: item, pdf: BookReaderModel.PDFTextSource(url: url, sha: sha, binding: pdf))
+        #endif
     }
 }
 

@@ -88,12 +88,7 @@ struct OfflineComicTests {
             try Data(body.utf8).write(to: dir.appendingPathComponent(name))
         }
         let cbz = dir.appendingPathComponent("book.cbz")
-        let zip = Process()
-        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        zip.currentDirectoryURL = dir
-        zip.arguments = ["-q", "-r", cbz.path, "pages", "ComicInfo.xml"]
-        try zip.run()
-        zip.waitUntilExit()
+        try TestZip.make(cbz, in: dir, paths: ["pages", "ComicInfo.xml"])
         let sha = String(repeating: "c", count: 64)
         let pages = try LocalComicArchives.shared.register(sha: sha, url: cbz)
         defer { LocalComicArchives.shared.close(sha: sha) }

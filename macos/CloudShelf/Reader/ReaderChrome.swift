@@ -23,7 +23,7 @@ struct ReaderPlaceBar: View {
         let shown = target.map { Int($0.rounded()) } ?? value
         HStack(spacing: 14) {
             if offline {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.offline).help("Reading the copy on this Mac")
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.offline).help("Reading the copy on this \(Platform.device)")
             }
             if let caption, let text = caption(shown) {
                 Text(text).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary).frame(maxWidth: 220, alignment: .leading)

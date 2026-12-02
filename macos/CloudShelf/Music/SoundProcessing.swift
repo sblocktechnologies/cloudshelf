@@ -15,6 +15,20 @@ nonisolated struct SoundSettings: Codable, Equatable, Sendable {
 
     static let key = "music_sound"
 
+    init() {}
+
+    /// Missing fields take their defaults. Bass is kept to 0...1000 and speed to 0.5...2, as on Android.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        loudnessNormalization = try c.decodeIfPresent(Bool.self, forKey: .loudnessNormalization) ?? true
+        equalizerEnabled = try c.decodeIfPresent(Bool.self, forKey: .equalizerEnabled) ?? false
+        bandLevelsMb = try c.decodeIfPresent([Int].self, forKey: .bandLevelsMb) ?? []
+        let name = try c.decodeIfPresent(String.self, forKey: .presetName)
+        presetName = name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? name : nil
+        bassBoostStrength = min(max(try c.decodeIfPresent(Int.self, forKey: .bassBoostStrength) ?? 0, 0), 1000)
+        playbackSpeed = min(max(try c.decodeIfPresent(Double.self, forKey: .playbackSpeed) ?? 1, 0.5), 2)
+    }
+
     static func load() -> SoundSettings {
         guard let data = UserDefaults.standard.data(forKey: key),
               let value = try? JSONDecoder().decode(SoundSettings.self, from: data) else { return SoundSettings() }
@@ -150,9 +164,20 @@ nonisolated final class SoundProcessor: @unchecked Sendable {
     private var delays: [[Float]] = []
     private var scratch: [Float] = []
     private var current = Pending(gainDb: 0, settings: SoundSettings())
+    // What the tap last put out, for checks that sound really passes through it.
+    private var meterFrames = 0
+    private var meterPeak: Float = 0
 
-    init(gainDb: Double, settings: SoundSettings) {
+    /// Frames processed so far and the loudest sample of the last buffer.
+    var meter: (frames: Int, peak: Float) { lock.withLock { (meterFrames, meterPeak) } }
+
+    /// With the app's mute on, the tap puts out silence. The meter is read first, so a check still
+    /// sees the signal, and the player itself need not be muted: a muted player may hand a tap nothing.
+    private let silent: Bool
+
+    init(gainDb: Double, settings: SoundSettings, silent: Bool = AudioMute.isOn) {
         pending = Pending(gainDb: gainDb, settings: settings)
+        self.silent = silent
     }
 
     deinit {
@@ -174,10 +199,11 @@ nonisolated final class SoundProcessor: @unchecked Sendable {
 
     /// Applies gain, equalizer and bass in place to Float32 buffers, then clips to full scale.
     func process(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
-        guard isFloat, frames > 0 else { return }
+        guard isFloat, frames > 0 else { return silence(buffers) }
         if let next = lock.withLock({ () -> Pending? in defer { pending = nil }; return pending }) {
             rebuild(next)
         }
+        var peak: Float = 0
         for (index, buffer) in buffers.enumerated() {
             guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
             let count = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
@@ -203,8 +229,20 @@ nonisolated final class SoundProcessor: @unchecked Sendable {
                 }
                 var low: Float = -1, high: Float = 1
                 vDSP_vclip(start, stride, &low, &high, start, stride, n)
+                var loudest: Float = 0
+                vDSP_maxmgv(start, stride, &loudest, n)
+                peak = max(peak, loudest)
             }
         }
+        let last = peak
+        lock.withLock { meterFrames += frames; meterPeak = last }
+        silence(buffers)
+    }
+
+    /// Zero is silence in every sample format, so this holds for audio the filters do not take too.
+    private func silence(_ buffers: UnsafeMutableAudioBufferListPointer) {
+        guard silent else { return }
+        for buffer in buffers { if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) } }
     }
 
     private func rebuild(_ next: Pending) {

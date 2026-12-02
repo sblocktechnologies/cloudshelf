@@ -5,3 +5,10 @@ DEVELOPMENT_TEAM = ABCDE12345
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = Apple Development
 CLOUDSHELF_APP_GROUP_PREFIX = $(DEVELOPMENT_TEAM).
+
+// iPhone and iPad. A simulator build needs none of this file.
+// A device build needs provisioning profiles that carry the App Group, so let Xcode manage signing
+// there and build with -allowProvisioningUpdates. See docs/ios-app.md, "Build for a device".
+CODE_SIGN_STYLE[sdk=iphoneos*] = Automatic
+// The iOS group is registered to one team. Another team names its own, starting with "group.".
+// CLOUDSHELF_IOS_APP_GROUP = group.com.example.cloudshelf

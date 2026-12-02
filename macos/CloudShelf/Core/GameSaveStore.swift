@@ -1,4 +1,3 @@
-import AppKit
 import CryptoKit
 import Foundation
 import Observation
@@ -38,9 +37,9 @@ nonisolated enum GameSaveError: LocalizedError {
         case .emulatorRunning: "Quit RetroArch first, so it cannot overwrite the save."
         case .otherPackage: "This version belongs to a different copy of the game, so it was not restored."
         case .otherBasename: "This version uses a different save file name, so it was not restored."
-        case .changedSinceReview: "This Mac's saves changed since you chose. Review again; nothing was replaced."
+        case .changedSinceReview: "This \(Platform.device)'s saves changed since you chose. Review again; nothing was replaced."
         case .blobMismatch(let path): "\(path) failed verification. Nothing was replaced."
-        case .nothingToRestore: "This version has no save this Mac can use. States need the same emulator build."
+        case .nothingToRestore: "This version has no save this \(Platform.device) can use. States need the same emulator build."
         case .rejected(let message): "The server refused this version: \(message)"
         }
     }
@@ -49,12 +48,20 @@ nonisolated enum GameSaveError: LocalizedError {
 /// Game saves on this Mac, synced through the same immutable records as Android.
 /// Uploads queue on disk with their bytes first, so a lost connection never loses a save.
 /// Restores always copy the current files to a retained backup before writing.
+///
+/// The queue, the versions read from the server, the heads, the base revisions and the download
+/// cursor belong to one server, as Android's outbox folder does: they live in `root/<scope>/`,
+/// where the scope is `serverScope` of the server's address. Another server gets its own.
 @Observable
 final class GameSaveStore {
     var client: () -> APIClient? = { nil }
     var isEmulatorRunning: () -> Bool = {
+        #if os(macOS)
         !NSRunningApplication.runningApplications(withBundleIdentifier: "com.libretro.dist.RetroArch").isEmpty
             || !NSRunningApplication.runningApplications(withBundleIdentifier: "com.libretro.RetroArch").isEmpty
+        #else
+        false
+        #endif
     }
     var environment = RetroArchSaveFolders.Environment.standard
     var contentDirectory: (MediaItem) -> URL = { OfflineStore.defaultRoot.appendingPathComponent($0.id, isDirectory: true) }
@@ -96,20 +103,74 @@ final class GameSaveStore {
         var acks: [String: Int64] = [:]
         var pending: [Pending] = []
         var sessions: [String: Session] = [:]
+        /// The last payload queued per stream, so an unchanged slot makes no new version (iOS).
+        var lastQueued: [String: String]?
+        /// When this device queued each of its versions, by operation, sent or not.
+        var queuedAt: [String: Date]?
     }
 
-    private var state = State()
+    /// The state of the server in `loadedScope`. Read it through `state`, which follows the server.
+    private var stored = State()
+    @ObservationIgnored private var loaded = false
+    @ObservationIgnored private var loadedScope: String?
+
+    /// Android's outbox limits: queued records and bytes kept for one server.
+    static let maxQueued = 10_000
+    static let maxBytes: Int64 = 1 << 30
+    static let fullMessage = "Sync storage is full. All saves are retained. Review storage before retrying."
 
     init(root: URL = ServerConfig.directory.appendingPathComponent("game-saves", isDirectory: true), device: String) {
         self.root = root
         self.device = device
-        if let data = try? Data(contentsOf: stateURL), let saved = try? JSONDecoder.saves.decode(State.self, from: data) {
-            state = saved
+    }
+
+    /// The name of a server's folder. An address `serverScope` refuses (one with a path) still
+    /// gets a folder of its own.
+    nonisolated static func scope(of server: URL) -> String {
+        (try? serverScope(server)) ?? SHA256.hex(Data(server.absoluteString.lowercased().utf8))
+    }
+
+    /// The current server's scope, or nil with no server. Then the store uses `root` itself.
+    var scope: String? { (client()?.config.baseURL).map(Self.scope(of:)) }
+
+    private var state: State {
+        get { follow(); return stored }
+        set { follow(); stored = newValue }
+    }
+
+    /// Loads the current server's state when the server is not the one loaded.
+    private func follow() {
+        let scope = self.scope
+        guard !loaded || scope != loadedScope else { return }
+        loaded = true
+        loadedScope = scope
+        if scope != nil { adoptUnscoped() }
+        stored = (try? Data(contentsOf: stateURL)).flatMap { try? JSONDecoder.saves.decode(State.self, from: $0) } ?? State()
+    }
+
+    /// Builds before the queue was kept per server wrote `root/state.json` and `root/blobs`. They
+    /// are moved, once, to the first server the store is used with.
+    private func adoptUnscoped() {
+        let files = FileManager.default
+        let old = root.appendingPathComponent("state.json")
+        guard files.fileExists(atPath: old.path), !files.fileExists(atPath: stateURL.path) else { return }
+        do {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            if files.fileExists(atPath: root.appendingPathComponent("blobs").path), !files.fileExists(atPath: blobDirectory.path) {
+                try files.moveItem(at: root.appendingPathComponent("blobs"), to: blobDirectory)
+            }
+            try files.moveItem(at: old, to: stateURL)
+        } catch {
+            lastError = error.localizedDescription
         }
     }
 
-    private var stateURL: URL { root.appendingPathComponent("state.json") }
-    private var blobDirectory: URL { root.appendingPathComponent("blobs", isDirectory: true) }
+    private var directory: URL {
+        follow()
+        return loadedScope.map { root.appendingPathComponent($0, isDirectory: true) } ?? root
+    }
+    private var stateURL: URL { directory.appendingPathComponent("state.json") }
+    private var blobDirectory: URL { directory.appendingPathComponent("blobs", isDirectory: true) }
     func backupDirectory(for item: MediaItem) -> URL { root.appendingPathComponent("backups/\(item.id)", isDirectory: true) }
 
     static func stream(itemID: String, content: String, slot: String) -> String { "\(itemID)/\(content)/game/\(slot)" }
@@ -160,8 +221,11 @@ final class GameSaveStore {
     }
 
     func deviceLabel(_ device: String) -> String {
-        if device == self.device { return "This Mac" }
-        return device.hasPrefix("mac-") ? "Another Mac" : "Phone"
+        if device == self.device { return "This \(Platform.device)" }
+        if device.hasPrefix("mac-") { return "Another Mac" }
+        if device.hasPrefix("ipad-") { return "iPad" }
+        if device.hasPrefix("iphone-") || device.hasPrefix("ios-") { return "iPhone" }
+        return "Phone"
     }
 
     // MARK: Sessions
@@ -171,12 +235,12 @@ final class GameSaveStore {
     func beginSession(_ item: MediaItem, compatibility: SaveCompatibility) {
         let hashes = (try? capture(item).hashes) ?? [:]
         state.sessions[item.id] = Session(content: ContentIdentity.of(item), hashes: hashes, compatibility: compatibility)
-        persist()
+        save()
     }
 
     func endSession(_ item: MediaItem) async {
         let session = state.sessions.removeValue(forKey: item.id)
-        persist()
+        save()
         await backUp(item, session: session)
     }
 
@@ -196,6 +260,7 @@ final class GameSaveStore {
     func queue(_ captured: SaveCapture, item: MediaItem, session: Session?) -> Int {
         let content = ContentIdentity.of(item)
         let platform = item.media?.game?.platformId ?? "unknown"
+        let before = state
         var queued = 0
         for (slot, files) in Dictionary(grouping: captured.files, by: \.mapping.slot).sorted(by: { $0.key < $1.key }) {
             let stream = Self.stream(itemID: item.id, content: content, slot: slot)
@@ -209,7 +274,14 @@ final class GameSaveStore {
             }
             let produced = session.map { $0.content == content && files.contains { $0.mapping.role != .thumbnail && session?.hashes[$0.mapping.path] != $0.sha256 } } ?? false
             let compatibility = produced ? session!.compatibility : .unverified(platform: platform)
-            for file in files { storeBlob(captured.bytes[file.mapping.path]!, sha256: file.sha256) }
+            do {
+                try checkQuota(extra: files.reduce(0) { $0 + $1.size })
+                for file in files { try storeBlob(captured.bytes[file.mapping.path]!, sha256: file.sha256) }
+            } catch {
+                // A version whose bytes are not on disk is not queued. The next capture tries again.
+                lastError = error.localizedDescription
+                continue
+            }
             let refs = files.map { SyncFileRef(role: $0.mapping.role.rawValue, mapping: $0.mapping.path, sha256: $0.sha256, size: $0.size, stateSha256: $0.stateSha256) }
             let operation = UUID().uuidString.lowercased()
             let previous = state.pending.last(where: { $0.stream == stream })?.operation
@@ -218,7 +290,12 @@ final class GameSaveStore {
             state.pending.append(Pending(operation: operation, stream: stream, record: record, previous: previous, queuedAt: Date()))
             queued += 1
         }
-        persist()
+        do { try persist() } catch {
+            // Nothing counts as queued unless the queue is on disk.
+            state = before
+            lastError = error.localizedDescription
+            return 0
+        }
         return queued
     }
 
@@ -233,11 +310,13 @@ final class GameSaveStore {
     /// only its own slot; a network failure stops the pass and retries the same bytes later.
     func flush() async {
         guard let client = client(), !busy else { return }
+        let server = self.scope
         busy = true
-        defer { busy = false; persist() }
+        defer { busy = false; if scope == server { save() } }
         var blocked = Set<String>()
         var index = 0
-        while index < state.pending.count {
+        // A reply that arrives after the server changed belongs to the other server's queue: the pass stops.
+        while scope == server, index < state.pending.count {
             var item = state.pending[index]
             if blocked.contains(item.stream) || item.error != nil { blocked.insert(item.stream); index += 1; continue }
             if item.wire == nil {
@@ -249,7 +328,7 @@ final class GameSaveStore {
                 item.record = record
                 item.wire = try? JSONEncoder.saves.encode(record)
                 state.pending[index] = item
-                persist()
+                save()
             }
             do {
                 for file in item.record.files ?? [] {
@@ -259,11 +338,13 @@ final class GameSaveStore {
                     request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                     request.httpBody = data
                     _ = try await client.data(for: request)
+                    guard scope == server else { return }
                 }
                 var request = client.request(client.url("/api/v1/sync/records"), method: "POST")
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = item.wire
                 let (data, _) = try await client.data(for: request)
+                guard scope == server else { return }
                 let ack = try JSONDecoder().decode(SyncAck.self, from: data)
                 state.acks[item.operation] = ack.revision
                 state.heads[item.stream] = ack.heads
@@ -274,6 +355,7 @@ final class GameSaveStore {
                 state.pending.remove(at: index)
                 lastError = nil
             } catch let error as APIError where Self.isRefusal(error.statusCode) {
+                guard scope == server else { return }
                 state.pending[index].error = error.localizedDescription
                 lastError = GameSaveError.rejected(error.localizedDescription).localizedDescription
                 blocked.insert(item.stream)
@@ -289,8 +371,10 @@ final class GameSaveStore {
 
     func pull() async {
         guard let client = client() else { return }
+        let server = self.scope
         do {
             let rows = try await SyncFeed.records(after: state.cursor, client: client)
+            guard scope == server else { return }
             for row in rows where row.record.kind == "game" {
                 let stream = Self.stream(itemID: row.record.itemId, content: row.record.content, slot: row.record.slot)
                 if !state.versions.contains(where: { $0.revision == row.revision }) {
@@ -299,7 +383,7 @@ final class GameSaveStore {
                 state.heads[stream] = row.heads
             }
             if let last = rows.last { state.cursor = max(state.cursor, last.revision) }
-            persist()
+            try persist()
         } catch {
             lastError = error.localizedDescription
         }
@@ -358,7 +442,7 @@ final class GameSaveStore {
                                      localSize: local.isEmpty ? nil : local.reduce(0) { $0 + $1.size }, localModified: modified,
                                      expectedLocal: current.hashes))
         }
-        persist()
+        save()
         return result
     }
 
@@ -366,7 +450,7 @@ final class GameSaveStore {
     /// so history stays one line instead of forking.
     func keepLocal(_ choice: SaveChoice) {
         state.basis[choice.stream] = Basis(revision: choice.remote.revision, hashes: [:])
-        persist()
+        save()
     }
 
     // MARK: Restore
@@ -405,7 +489,7 @@ final class GameSaveStore {
         }
         let stream = Self.stream(itemID: item.id, content: version.record.content, slot: version.record.slot)
         state.basis[stream] = Basis(revision: version.revision, hashes: Self.hashes(files))
-        persist()
+        save()
     }
 
     private func backUpLocal(_ capture: SaveCapture, item: MediaItem, restoring version: GameSaveVersion) throws {
@@ -429,21 +513,156 @@ final class GameSaveStore {
         guard let client = client() else { throw APIError.notConfigured }
         let data = try await client.data(client.url("/api/v1/sync/blobs/\(file.sha256)"))
         guard SHA256.hex(data) == file.sha256, Int64(data.count) == file.size else { throw GameSaveError.blobMismatch(file.mapping) }
-        storeBlob(data, sha256: file.sha256)
+        try storeBlob(data, sha256: file.sha256)
         return data
     }
 
-    private func storeBlob(_ data: Data, sha256: String) {
+    /// A file that is already there is kept only while it still has its bytes.
+    private func storeBlob(_ data: Data, sha256: String) throws {
         let url = blobDirectory.appendingPathComponent(sha256)
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        try? FileManager.default.createDirectory(at: blobDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try? data.write(to: url, options: .atomic)
+        if let existing = try? Data(contentsOf: url), SHA256.hex(existing) == sha256 { return }
+        try FileManager.default.createDirectory(at: blobDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try data.write(to: url, options: .atomic)
     }
 
-    private func persist() {
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard let data = try? JSONEncoder.saves.encode(state) else { return }
-        try? data.write(to: stateURL, options: .atomic)
+    /// Android's `checkQuota`. Nothing is removed to make room.
+    private func checkQuota(extra: Int64) throws {
+        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileSizeKey])?.compactMap { $0 as? URL } ?? []
+        let used = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        guard stored.pending.count < Self.maxQueued, used + extra <= Self.maxBytes else { throw SyncOutboxError(Self.fullMessage) }
+    }
+
+    private func persist() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try JSONEncoder.saves.encode(stored).write(to: stateURL, options: .atomic)
+    }
+
+    /// `persist` for a change that is safe to make again: a failed write is shown, and the state
+    /// on disk stays as it was.
+    private func save() {
+        do { try persist() } catch { lastError = error.localizedDescription }
+    }
+}
+
+// MARK: The queue as Android's outbox offers it
+
+/// One row of a game's version list: a version this device queued, or one read from the server.
+nonisolated struct GameVersionRow: Identifiable, Hashable, Sendable {
+    let record: SyncRecord
+    /// Queued by this device, sent or not.
+    let local: Bool
+    let queuedAt: Date?
+    /// The server's revision once it acknowledged a local version, or the revision of a server row.
+    let revision: Int64?
+    let acknowledged: Bool
+    let created: String?
+    /// The slot has more than one head on the server.
+    let needsAttention: Bool
+    var id: String { record.operation }
+}
+
+extension GameSaveStore {
+    /// Queues one slot's version with its bytes, as Android's `SyncOutbox.queue` does for a game.
+    /// Files equal to the last ones queued for the stream make no new version.
+    @discardableResult
+    func queueGame(itemID: String, content: String, slot: String, compatibility: SaveCompatibility, files: [SyncFileRef], blobs: [String: Data]) throws -> Bool {
+        let stream = Self.stream(itemID: itemID, content: content, slot: slot)
+        let draft = SyncRecord(operation: "", itemId: itemID, content: content, kind: "game", slot: slot, device: device,
+                               baseRevision: 0, compatibility: compatibility, files: files)
+        // The same bytes are the same version, whatever is known about who made them. iOS captures
+        // before every hand-off, and a slot must not gain a version each time for unchanged bytes.
+        let payload = SHA256.hex(try JSONEncoder.saves.encode(files))
+        if state.lastQueued?[stream] == payload { return false }
+        try checkQuota(extra: Int64(payload.utf8.count) * 4 + blobs.values.reduce(0) { $0 + Int64($1.count) })
+        for (hash, bytes) in blobs {
+            guard SHA256.hex(bytes) == hash else { throw GameSaveError.blobMismatch(hash) }
+            try storeBlob(bytes, sha256: hash)
+        }
+        var record = draft
+        record.operation = UUID().uuidString.lowercased()
+        record.baseRevision = state.basis[stream]?.revision ?? 0
+        let previous = state.pending.last(where: { $0.stream == stream })?.operation
+        let before = state
+        let now = Date()
+        state.pending.append(Pending(operation: record.operation, stream: stream, record: record, previous: previous, queuedAt: now))
+        state.lastQueued = (state.lastQueued ?? [:]).merging([stream: payload]) { _, new in new }
+        state.queuedAt = (state.queuedAt ?? [:]).merging([record.operation: now]) { _, new in new }
+        // The caller marks its capture as queued only when this returns. A version that is not
+        // on disk is not queued: Android's outbox throws when its write fails.
+        do { try persist() } catch {
+            state = before
+            throw error
+        }
+        return true
+    }
+
+    /// Every version of a game, in Android's order (`SyncOutbox.gameVersions`): the versions this
+    /// device queued, sent or not, newest first, then the server's other versions by revision.
+    func gameVersions(itemID: String) -> [GameVersionRow] {
+        let state = state
+        let queued = state.pending.reversed().filter { $0.record.itemId == itemID }.map { pending in
+            GameVersionRow(record: pending.record, local: true, queuedAt: pending.queuedAt, revision: nil, acknowledged: false, created: nil,
+                           needsAttention: heads(pending.stream).count > 1)
+        }
+        let stored = state.versions.filter { $0.record.itemId == itemID }.sorted { $0.revision > $1.revision }.map { version in
+            let stream = Self.stream(itemID: itemID, content: version.record.content, slot: version.record.slot)
+            let own = state.acks[version.record.operation] != nil
+            return GameVersionRow(record: version.record, local: own, queuedAt: state.queuedAt?[version.record.operation], revision: version.revision,
+                                  acknowledged: own, created: version.created, needsAttention: heads(stream).count > 1)
+        }
+        // The server numbers one device's uploads in the order it queued them.
+        return queued + stored.filter(\.local) + stored.filter { !$0.local }
+    }
+
+    /// A blob this device holds, checked against its hash and size.
+    func savedBlob(_ sha256: String, size: Int64) -> Data? {
+        guard let data = try? Data(contentsOf: blobDirectory.appendingPathComponent(sha256)),
+              SHA256.hex(data) == sha256, Int64(data.count) == size else { return nil }
+        return data
+    }
+
+    /// Fetches and checks every file of a version that this device does not hold yet.
+    func downloadVersion(_ record: SyncRecord) async throws {
+        for file in record.files ?? [] where savedBlob(file.sha256, size: file.size) == nil {
+            guard let client = client() else { throw APIError.notConfigured }
+            let data = try await client.data(client.url("/api/v1/sync/blobs/\(file.sha256)"))
+            guard SHA256.hex(data) == file.sha256 else { throw SyncOutboxError("Downloaded save failed verification.") }
+            guard Int64(data.count) == file.size else { throw SyncOutboxError("Downloaded save size does not match its manifest.") }
+            try storeBlob(data, sha256: file.sha256)
+        }
+    }
+
+    /// Makes one version the server's head for its slot, as Android's `chooseGameVersion`. It
+    /// queues a copy that resolves the other heads. No local save file is touched.
+    func chooseGameVersion(itemID: String, operation: String, reviewedHeads: [Int64]) throws {
+        guard let row = gameVersions(itemID: itemID).first(where: { $0.record.operation == operation }) else {
+            throw SyncOutboxError("This version is no longer listed.")
+        }
+        let stream = Self.stream(itemID: itemID, content: row.record.content, slot: row.record.slot)
+        let current = heads(stream)
+        guard !current.isEmpty, current.sorted() == reviewedHeads.sorted() else {
+            throw SyncOutboxError("Server heads changed. Refresh and review the choice again.")
+        }
+        guard let revision = row.revision, revision > 0 else { throw SyncOutboxError("Sync this version before choosing a server head.") }
+        guard !state.pending.contains(where: { $0.stream == stream }) else {
+            throw SyncOutboxError("Sync queued versions in this slot before resolving its conflict.")
+        }
+        guard (row.record.files ?? []).allSatisfy({ savedBlob($0.sha256, size: $0.size) != nil }) else {
+            throw SyncOutboxError("Download and verify every file before choosing this version.")
+        }
+        var record = row.record
+        record.operation = UUID().uuidString.lowercased()
+        record.device = device
+        record.baseRevision = revision
+        record.resolves = current.filter { $0 != revision }
+        let before = state
+        let now = Date()
+        state.pending.append(Pending(operation: record.operation, stream: stream, record: record, previous: nil, queuedAt: now))
+        state.queuedAt = (state.queuedAt ?? [:]).merging([record.operation: now]) { _, new in new }
+        do { try persist() } catch {
+            state = before
+            throw error
+        }
     }
 }
 

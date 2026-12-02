@@ -8,4 +8,8 @@ DEVELOPMENT_TEAM =
 CLOUDSHELF_APP_GROUP_PREFIX =
 CLOUDSHELF_APP_GROUP = $(CLOUDSHELF_APP_GROUP_PREFIX)com.sblock.cloudshelf
 
+// The iOS app and its widgets share this one. An iOS group must start with "group." and takes no
+// team prefix. The name is registered to one team: another team sets its own in Local.xcconfig.
+CLOUDSHELF_IOS_APP_GROUP = group.com.sblock.cloudshelf
+
 #include? "Local.xcconfig"

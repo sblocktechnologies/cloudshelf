@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import WebKit
 
@@ -55,7 +54,7 @@ nonisolated enum RsvpMath {
     static func focusParts(_ value: String) -> (before: String, focus: String, after: String) {
         let graphemes = value.map(String.init)
         guard !graphemes.isEmpty else { return ("", "", "") }
-        let lexical = graphemes.indices.filter { graphemes[$0].unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) } }
+        let lexical = graphemes.indices.filter { graphemes[$0].unicodeScalars.contains(where: isLetterOrDigit) }
         let focus = lexical.isEmpty ? 0 : lexical[min(max(Int(Double(lexical.count) * 0.35), 0), lexical.count - 1)]
         return (graphemes[..<focus].joined(), graphemes[focus], graphemes[(focus + 1)...].joined())
     }
@@ -68,6 +67,135 @@ nonisolated enum RsvpMath {
         let left = anchorX / max(max(before, 0) + half, 1)
         let right = (total - anchorX) / max(max(after, 0) + half, 1)
         return max(min(1, left, right), 0.01)
+    }
+
+    /// Java's `Character.isLetterOrDigit`: a letter of any kind or a decimal digit. Marks and other
+    /// numbers (a circled digit, a fraction) do not count.
+    static func isLetterOrDigit(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber: true
+        default: false
+        }
+    }
+
+    /// The word's size before it is fitted: 68 up to 12 characters, 52 up to 20, 38 beyond, and 58
+    /// with no word. Characters are UTF-16 units, as Kotlin's `String.length` counts them.
+    static func baseFontSize(for text: String?) -> Double {
+        guard let text else { return 58 }
+        let length = text.utf16.count
+        return length <= 12 ? 68 : length <= 20 ? 52 : 38
+    }
+
+    /// The narration time of a word. Nil unless the timings have one entry for each RSVP token.
+    static func narrationPosition(wordStartsMs: [Int64]?, total: Int?, index: Int) -> Int64? {
+        guard let wordStartsMs, wordStartsMs.count == total, wordStartsMs.indices.contains(index) else { return nil }
+        return wordStartsMs[index]
+    }
+
+    /// The current sentence's tokens. Empty when the sentence is not all inside the loaded window.
+    static func sentenceTokens(window: RsvpWindow?, token: RsvpToken?) -> [RsvpToken] {
+        guard let window, let token, token.sentenceStart >= window.start,
+              token.sentenceEnd < window.start + window.tokens.count,
+              token.sentenceStart <= token.sentenceEnd else { return [] }
+        return (token.sentenceStart...token.sentenceEnd).compactMap(window.token)
+    }
+
+    static func sentenceText(window: RsvpWindow?, token: RsvpToken?) -> String {
+        sentenceTokens(window: window, token: token).map(\.text).joined(separator: " ")
+    }
+
+    // MARK: Decoding, with the acceptance rules of Android's decodeRsvpInstallResult and decodeRsvpWindow
+
+    /// The result of `CloudShelfReader.installRsvp()`. Nil for no result, a non-object or `{error}`.
+    static func decodeInstall(_ json: String?) -> RsvpInstall? {
+        guard let object = jsonObject(json), object["error"] == nil,
+              let count = jsonInt(object["count"]), let visible = jsonInt(object["visible"]) else { return nil }
+        return RsvpInstall(count: count, visible: min(max(visible, 0), max(count - 1, 0)))
+    }
+
+    /// The result of `CloudShelfReader.rsvpWindow(center)`. A window is rejected whole unless total is
+    /// 1 to 100,000, start is in range, it has at most 512 tokens with contiguous indices, and every
+    /// token has non-blank text and sits inside its own sentence.
+    static func decodeWindow(_ json: String?) -> RsvpWindow? {
+        guard let object = jsonObject(json),
+              let total = jsonInt(object["total"]), let start = jsonInt(object["start"]),
+              let values = object["tokens"] as? [Any],
+              (1...100_000).contains(total), (0..<total).contains(start), values.count <= 512 else { return nil }
+        var tokens: [RsvpToken] = []
+        tokens.reserveCapacity(values.count)
+        for (offset, value) in values.enumerated() {
+            guard let value = value as? [String: Any],
+                  let index = jsonInt(value["index"]), index == start + offset, index < total,
+                  let text = jsonString(value["text"]),
+                  let sentenceStart = jsonInt(value["sentenceStart"]), let sentenceEnd = jsonInt(value["sentenceEnd"]),
+                  let pauseWeight = jsonInt(value["pauseWeight"]), let page = jsonInt(value["page"]) else { return nil }
+            let token = RsvpToken(index: index, text: prefix(text, utf16: 512),
+                                  sentenceStart: min(max(sentenceStart, 0), total - 1),
+                                  sentenceEnd: min(max(sentenceEnd, 0), total - 1),
+                                  pauseWeight: min(max(pauseWeight, 0), 4), page: max(page, 0),
+                                  visualBreak: jsonBool(value["visualBreak"]))
+            guard !isBlank(token.text), token.sentenceStart <= index, token.sentenceEnd >= index else { return nil }
+            tokens.append(token)
+        }
+        return RsvpWindow(total: total, start: start, tokens: tokens)
+    }
+
+    /// The JSON object in a script result. Android's WebView hands the string back JSON-quoted, WebKit
+    /// hands it back plain; both are read.
+    private static func jsonObject(_ result: String?) -> [String: Any]? {
+        var raw = (result ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty || raw == "null" { return nil }
+        if raw.hasPrefix("\"") {
+            guard let inner = (try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: .fragmentsAllowed)) as? String else { return nil }
+            raw = inner
+        }
+        return (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
+    }
+
+    private static func isBoolean(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
+
+    /// org.json's `getInt`: a number, cut to a whole 32-bit value, or a string that holds one.
+    private static func jsonInt(_ value: Any?) -> Int? {
+        let number: Double
+        if let value = value as? NSNumber, !isBoolean(value) {
+            number = value.doubleValue
+        } else if let value = value as? String, let parsed = Double(value) {
+            number = parsed
+        } else {
+            return nil
+        }
+        if number.isNaN { return 0 }
+        return Int(min(max(number, Double(Int32.min)), Double(Int32.max)))
+    }
+
+    /// org.json's `getString` on Android: a string, or a number or boolean written out.
+    private static func jsonString(_ value: Any?) -> String? {
+        if let value = value as? String { return value }
+        guard let value = value as? NSNumber else { return nil }
+        return isBoolean(value) ? (value.boolValue ? "true" : "false") : value.stringValue
+    }
+
+    /// org.json's `optBoolean` with a false fallback.
+    private static func jsonBool(_ value: Any?) -> Bool {
+        if let value = value as? NSNumber { return isBoolean(value) && value.boolValue }
+        if let value = value as? String { return value.lowercased() == "true" }
+        return false
+    }
+
+    /// Kotlin's `take(n)`: the first n UTF-16 units.
+    private static func prefix(_ text: String, utf16 limit: Int) -> String {
+        text.utf16.count <= limit ? text : String(decoding: Array(text.utf16.prefix(limit)), as: UTF16.self)
+    }
+
+    /// Kotlin's `isBlank`: only space separators, line and paragraph separators and the ASCII controls
+    /// Java counts as white space.
+    private static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { scalar in
+            switch scalar.properties.generalCategory {
+            case .spaceSeparator, .lineSeparator, .paragraphSeparator: true
+            default: (0x09...0x0D).contains(scalar.value) || (0x1C...0x1F).contains(scalar.value)
+            }
+        }
     }
 }
 
@@ -279,7 +407,7 @@ struct RsvpWord: View {
 
     var body: some View {
         let parts = RsvpMath.focusParts(text)
-        let font = NSFont.systemFont(ofSize: Self.baseSize, weight: .regular)
+        let font = PlatformFont.systemFont(ofSize: Self.baseSize, weight: .regular)
         func measure(_ s: String) -> Double { Double((s as NSString).size(withAttributes: [.font: font]).width) }
         let before = measure(parts.before), focus = measure(parts.focus), after = measure(parts.after)
         let scale = RsvpMath.wordScale(before: before, focus: focus, after: after, total: Double(width))

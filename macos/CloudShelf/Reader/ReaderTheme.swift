@@ -1,4 +1,3 @@
-import AppKit
 import Observation
 import SwiftUI
 
@@ -131,17 +130,28 @@ nonisolated enum ReaderThemeSetting: String, CaseIterable, Identifiable, Sendabl
 final class SystemAppearance {
     static let shared = SystemAppearance()
     private(set) var isDark: Bool
-    private var observation: NSKeyValueObservation?
+    private var observation: NSObject?
 
     private init() {
         isDark = Self.read()
+        #if os(macOS)
         observation = NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in
             Task { @MainActor in self?.isDark = Self.read() }
         }
+        #else
+        // The setting can only change while the app is in the background.
+        observation = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.isDark = Self.read() }
+        } as? NSObject
+        #endif
     }
 
     private static func read() -> Bool {
+        #if os(macOS)
         NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        #else
+        UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        #endif
     }
 }
 

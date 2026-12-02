@@ -131,7 +131,7 @@ struct MediaDetailLayout<Object: View, More: View, Sections: View>: View {
                     .disabled(!primary.enabled)
                     .keyboardShortcut(.defaultAction)
                 } else {
-                    Text(unavailable ?? "Nothing to open on this Mac.").font(.callout).foregroundStyle(.secondary)
+                    Text(unavailable ?? "Nothing to open on this \(Platform.device).").font(.callout).foregroundStyle(.secondary)
                         .frame(maxWidth: 260, alignment: .leading)
                 }
                 ForEach(secondary.prefix(3)) { action in
@@ -227,7 +227,7 @@ struct DetailSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
             if Self.isLong(String(styled.characters)) {
                 Button(expanded ? "Show less" : "Read more") { withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() } }
-                    .buttonStyle(.link)
+                    .buttonStyle(.platformLink)
                     .foregroundStyle(Theme.gold)
             }
         }

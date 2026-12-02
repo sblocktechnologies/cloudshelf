@@ -126,12 +126,54 @@ struct ReadingLayoutPicker: View {
     }
 }
 
+/// Why a PDF's text edition could not be fetched, in Android's words (`PdfDocumentStore.textEdition`).
+nonisolated enum PDFTextEditionError: LocalizedError, Equatable {
+    case noText, serverCannotRead, status(Int), tooLarge
+
+    init(status: Int) {
+        switch status {
+        case 404: self = .noText
+        case 503: self = .serverCannotRead
+        default: self = .status(status)
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .noText: "This PDF has no text to reflow."
+        case .serverCannotRead: "The server cannot read PDF text yet."
+        case .status(let code): "Text view request failed with HTTP \(code)"
+        case .tooLarge: "Text edition is too large"
+        }
+    }
+}
+
 /// A PDF's text edition, cached by the PDF's SHA-256 beside the other downloaded books so the
 /// text view opens offline after the first fetch.
 nonisolated enum PDFTextEdition {
+    /// Android's `MAX_EDITION_BYTES`.
+    static let maxBytes: Int64 = 256 << 20
+
     static func cacheURL(sha: String) -> URL {
-        Downloads.cacheRoot.appendingPathComponent("pdf-text", isDirectory: true)
-            .appendingPathComponent(sha.lowercased()).appendingPathExtension("epub")
+        folder.appendingPathComponent(sha.lowercased()).appendingPathExtension("epub")
+    }
+
+    /// On iOS the system may empty Caches at any time, so the editions live in the app's data
+    /// folder, as Android keeps them in its files folder. They can be fetched again, so they stay
+    /// out of device backups.
+    static var folder: URL {
+        #if os(iOS)
+        var folder = ServerConfig.directory.appendingPathComponent("pdf-text", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? folder.setResourceValues(values)
+        }
+        return folder
+        #else
+        return Downloads.cacheRoot.appendingPathComponent("pdf-text", isDirectory: true)
+        #endif
     }
 
     static func cached(sha: String) -> URL? {
@@ -140,13 +182,32 @@ nonisolated enum PDFTextEdition {
         return size > 0 ? url : nil
     }
 
+    /// Drops the cached edition: the server no longer offers this PDF as text.
+    static func remove(sha: String) { try? FileManager.default.removeItem(at: cacheURL(sha: sha)) }
+
     /// Returns the cached edition, downloading it the first time. The server builds it on the
     /// first request for a PDF, which can take a while for a long book, hence the long timeout.
-    static func file(itemID: String, sha: String, client: APIClient) async throws -> URL {
+    /// `progress` gets the bytes received so far. More than `maxBytes` is refused.
+    static func file(itemID: String, sha: String, client: APIClient, progress: (@Sendable (Int64) -> Void)? = nil) async throws -> URL {
         if let cached = cached(sha: sha) { return cached }
         var request = client.request(client.url("/api/v1/items/\(itemID)/document/text-edition"))
         request.timeoutInterval = 600
-        let (data, _) = try await client.data(for: request)
+        let (bytes, response) = try await client.session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else { throw PDFTextEditionError(status: http.statusCode) }
+        guard http.expectedContentLength <= maxBytes else { throw PDFTextEditionError.tooLarge }
+        var data = Data()
+        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        var reported = 0
+        for try await byte in bytes {
+            data.append(byte)
+            guard data.count <= maxBytes else { throw PDFTextEditionError.tooLarge }
+            if data.count - reported >= 64 << 10 {
+                reported = data.count
+                progress?(Int64(reported))
+            }
+        }
+        progress?(Int64(data.count))
         // Only a real EPUB is kept: it must open as a ZIP that holds the page map.
         guard (try? ZipArchive(data: data).contains(PDFPageMap.path)) == true else { throw URLError(.cannotParseResponse) }
         let target = cacheURL(sha: sha)

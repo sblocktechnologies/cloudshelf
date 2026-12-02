@@ -1,10 +1,9 @@
-import AppKit
 import SwiftUI
 
 /// A book's picture opened over the page, Quick Look style: it fits the window, pinch or scroll to
 /// zoom (around the pointer), drag to pan, and Escape or a click closes it.
 struct ZoomedPicture: View {
-    let image: NSImage
+    let image: PlatformImage
     let onClose: () -> Void
 
     var body: some View {
@@ -22,23 +21,24 @@ struct ZoomedPicture: View {
     }
 }
 
-struct ZoomingImageView: NSViewRepresentable {
-    let image: NSImage
+struct ZoomingImageView: PlatformViewRepresentable {
+    let image: PlatformImage
     let onClose: () -> Void
 
-    func makeNSView(context: Context) -> ZoomScrollView {
+    func makePlatformView(context: Context) -> ZoomScrollView {
         let view = ZoomScrollView()
         view.setImage(image)
         view.onClose = onClose
         return view
     }
 
-    func updateNSView(_ view: ZoomScrollView, context: Context) {
+    func updatePlatformView(_ view: ZoomScrollView, context: Context) {
         view.onClose = onClose
         if view.imageView.image !== image { view.setImage(image) }
     }
 }
 
+#if os(macOS)
 /// An NSScrollView that magnifies its picture: pinch, or the scroll wheel, zooms around the pointer;
 /// a drag pans; a click without a drag closes.
 final class ZoomScrollView: NSScrollView {
@@ -62,7 +62,7 @@ final class ZoomScrollView: NSScrollView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func setImage(_ image: NSImage) {
+    func setImage(_ image: PlatformImage) {
         imageView.image = image
         magnification = 1
         layoutImage()
@@ -144,3 +144,60 @@ final class PanningImageView: NSImageView {
         dragStart = nil
     }
 }
+#else
+/// A UIScrollView that zooms its picture: a pinch zooms, a drag pans, and a tap closes.
+final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+    let imageView = UIImageView()
+    var onClose: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        minimumZoomScale = 1
+        maximumZoomScale = 8
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        delegate = self
+        imageView.contentMode = .scaleAspectFit
+        addSubview(imageView)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func setImage(_ image: PlatformImage) {
+        imageView.image = image
+        zoomScale = 1
+        layoutImage()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutImage()
+    }
+
+    /// The picture at zoom 1 fits the view, never larger than twice its own size.
+    private func layoutImage() {
+        guard zoomScale == 1, let image = imageView.image, image.size.width > 0, image.size.height > 0 else { return }
+        let scale = min(bounds.width / image.size.width, bounds.height / image.size.height, 2)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        if imageView.frame.size != size {
+            imageView.frame = CGRect(origin: .zero, size: size)
+            contentSize = size
+        }
+        centre()
+    }
+
+    /// Keeps the picture centred while it is smaller than the view.
+    private func centre() {
+        let x = max((bounds.width - contentSize.width) / 2, 0)
+        let y = max((bounds.height - contentSize.height) / 2, 0)
+        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+
+    @objc private func tapped() { onClose?() }
+}
+#endif

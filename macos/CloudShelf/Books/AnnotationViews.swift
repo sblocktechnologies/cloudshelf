@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import WebKit
 
@@ -144,7 +143,7 @@ struct AnnotationNoteEditor: View {
             }
         }
         .padding(18)
-        .frame(width: 420)
+        .panelSize(width: 420)
     }
 }
 
@@ -186,7 +185,7 @@ struct AnnotationsPanel: View {
                 }
             }
         }
-        .frame(width: 360, height: 480)
+        .panelSize(width: 360, height: 480)
     }
 
     private func row(_ annotation: BookAnnotation) -> some View {

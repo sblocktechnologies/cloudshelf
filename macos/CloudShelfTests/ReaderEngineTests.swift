@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Testing
 import WebKit
@@ -71,19 +70,24 @@ struct RsvpMathTests {
 /// Loads HTML into an offscreen WebKit view with the shared reader engine installed.
 final class EngineHarness: NSObject, WKNavigationDelegate {
     let view: WKWebView
-    let window: NSWindow
+    let window: PlatformWindow
     private var finished: CheckedContinuation<Void, Never>?
 
     init(configuration: WKWebViewConfiguration? = nil, size: CGSize = CGSize(width: 900, height: 600)) {
         let config = configuration ?? {
             let config = WKWebViewConfiguration()
             config.defaultWebpagePreferences.allowsContentJavaScript = false
-            config.userContentController.addUserScript(ReaderEngine.userScript)
+            ReaderEngine.install(in: config.userContentController)
             return config
         }()
         view = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: config)
+        #if os(macOS)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
+        #else
+        window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.addSubview(view)
+        #endif
         super.init()
         view.navigationDelegate = self
     }
@@ -184,7 +188,7 @@ struct MacLayoutAdapterTests {
     private func harness(vertical: Bool, messages: LayoutMessages, size: CGSize = CGSize(width: 900, height: 600)) -> EngineHarness {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.userContentController.addUserScript(ReaderEngine.userScript)
+        ReaderEngine.install(in: config.userContentController)
         let style = ##"{"background":"#18181a","fontScale":1,"text":"#dcdad5","twoColumns":false,"vertical":\##(vertical)}"##
         config.userContentController.addUserScript(EpubScripts.layout(styleJSON: style))
         config.userContentController.add(messages, contentWorld: .defaultClient, name: "reader")

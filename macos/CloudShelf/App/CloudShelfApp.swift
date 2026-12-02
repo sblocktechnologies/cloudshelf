@@ -81,19 +81,8 @@ struct ReaderWindow: View {
 
     var body: some View {
         if let itemID, let item = app.item(itemID) {
-            Group {
-                switch item.type {
-                // A PDF from either library opens in the PDF reader.
-                // (Each pattern needs its own `where`: with one, every comic, CBZ too, went to the PDF reader.)
-                case .comic where item.primaryFile?.isPDF == true, .book where item.primaryFile?.isPDF == true: PDFReaderView(item: item)
-                case .comic: ComicReaderView(item: item)
-                case .book: BookReaderView(item: item)
-                case .anime: VideoPlayerView(item: item)
-                case .notebook: NotebookView(item: item)
-                default: ContentUnavailableView("Nothing to open", systemImage: item.type.symbol)
-                }
-            }
-            .navigationTitle(item.title)
+            ItemReader(item: item)
+                .navigationTitle(item.title)
         } else if app.isLoading || app.libraries.isEmpty {
             LoadingView(title: "Loading your library")
                 .frame(minWidth: 400, minHeight: 300)

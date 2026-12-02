@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import PDFKit
 import SwiftUI
@@ -122,7 +121,7 @@ struct SearchJumpTests {
     private func harness(columns: Int, messages: LayoutMessages) -> EngineHarness {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.userContentController.addUserScript(ReaderEngine.userScript)
+        ReaderEngine.install(in: config.userContentController)
         let style = ##"{"accent":"#C9A66B","background":"#2B2926","columns":\##(columns),"fontScale":1,"text":"#E7DDC9","vertical":false}"##
         config.userContentController.addUserScript(EpubScripts.layout(styleJSON: style))
         config.userContentController.add(messages, contentWorld: .defaultClient, name: "reader")
@@ -169,7 +168,7 @@ struct BookSearchIndexTests {
     }
 }
 
-/// A small EPUB built with /usr/bin/zip.
+/// A small EPUB built with `TestZip`.
 enum TestEpub {
     static func make(chapters: [String]) throws -> EpubBook {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -190,12 +189,7 @@ enum TestEpub {
             try Data(html.utf8).write(to: dir.appendingPathComponent("OEBPS/ch\(i).html"))
         }
         let zip = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".epub")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        process.currentDirectoryURL = dir
-        process.arguments = ["-q", "-X", "-r", zip.path, "mimetype", "META-INF", "OEBPS"]
-        try process.run()
-        process.waitUntilExit()
+        try TestZip.make(zip, in: dir, paths: ["mimetype", "META-INF", "OEBPS"], flags: ["-X"])
         try? FileManager.default.removeItem(at: dir)
         return try EpubBook(url: zip)
     }
@@ -278,26 +272,7 @@ struct PagesRuleTests {
 }
 
 struct LayoutSyncTests {
-    @Test @MainActor func thePlaceReadLastWinsNotThePlaceThatArrivedLast() {
-        let sync = ProgressSync()
-        let item = "read-last-" + UUID().uuidString
-        func row(_ revision: Int64, heads: [Int64], page: Int, readAt: Int64?) -> VerifiedSyncRecord {
-            var locator = SyncLocator(page: page, fraction: 0)
-            locator.readAt = readAt
-            return VerifiedSyncRecord(revision: revision, heads: heads, created: nil, record: SyncRecord(
-                operation: UUID().uuidString, itemId: item, content: "aa", kind: "book", slot: "progress",
-                device: "d", baseRevision: 0, locator: locator))
-        }
-        // The phone's Tuesday place arrives first; the tablet's Monday place arrives after it.
-        sync.apply(row(1, heads: [1], page: 30, readAt: 3_000))
-        sync.apply(row(2, heads: [1, 2], page: 20, readAt: 2_000))
-        #expect(sync.locator(itemID: item, kind: "book", content: "aa")?.page == 30)
-        // A place read later wins, and so does one that replaces the stream's only head.
-        sync.apply(row(3, heads: [1, 3], page: 40, readAt: 4_000))
-        #expect(sync.locator(itemID: item, kind: "book", content: "aa")?.page == 40)
-        sync.apply(row(4, heads: [4], page: 5, readAt: nil))
-        #expect(sync.locator(itemID: item, kind: "book", content: "aa")?.page == 5)
-    }
+    // "The place read last wins" is tested with the outbox, in SyncOutboxTests.
 
     @Test func aTextPlaceIsSentOnlyWhenKnown() throws {
         let plain = String(decoding: try JSONEncoder().encode(SyncLocator(page: 3, fraction: 0.5)), as: UTF8.self)
@@ -378,9 +353,12 @@ struct SliderMappingTests {
         #expect(place(7) == [1, 5, 6])
         #expect(place(8) == [2, 0, 2])
         #expect(place(99) == [2, 1, 2])
-        // The reader's goToFraction lands on the same page: floor(f * pages).
+        // The fraction is the page over the last page, as Android writes it, and restores to the same page.
         let f = BookPages.fraction(page: 5, of: 6)
-        #expect(Int((f * 6 + 0.0001).rounded(.down)) == 5)
+        #expect(f == 1)
+        #expect(BookPages.pageIndex(forFraction: f, lastPage: 5) == 5)
+        #expect(BookPages.fraction(page: 9, of: 10) == 1)
+        #expect(BookPages.fraction(page: 0, of: 1) == 0)
         // Every place maps back to itself.
         for page in 0..<10 {
             let place = BookPages.position(weights: weights, measured: measured, page: page)
@@ -500,15 +478,23 @@ enum TestPDF {
         let consumer = try #require(CGDataConsumer(data: data as CFMutableData))
         let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
         context.beginPDFPage(nil)
+        #if os(macOS)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        let font = NSFont(name: "Georgia", size: 13) ?? .systemFont(ofSize: 13)
+        #else
+        UIGraphicsPushContext(context)
+        #endif
+        let font = PlatformFont(name: "Georgia", size: 13) ?? .systemFont(ofSize: 13)
         let line = "It was a bright cold day in April, and the clocks were striking thirteen."
         for row in 0..<40 where !(14...29).contains(row) {
-            NSAttributedString(string: line, attributes: [.font: font, .foregroundColor: NSColor.black])
-                .draw(at: CGPoint(x: 60, y: size.height - 60 - Double(row) * 17))
+            Drawing.text(NSAttributedString(string: line, attributes: [.font: font, .foregroundColor: PlatformColor.black]),
+                         at: CGPoint(x: 60, y: size.height - 60 - Double(row) * 17))
         }
+        #if os(macOS)
         NSGraphicsContext.restoreGraphicsState()
+        #else
+        UIGraphicsPopContext()
+        #endif
         // A photo: a blue to green gradient with some texture.
         let rect = CGRect(x: photo.minX, y: size.height - photo.maxY, width: photo.width, height: photo.height)
         context.saveGState()
@@ -528,7 +514,7 @@ enum TestPDF {
         guard let context = CGContext(data: nil, width: Int(bounds.width * scale), height: Int(bounds.height * scale), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        context.setFillColor(.white)
+        context.setFillColor(gray: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
         context.scaleBy(x: scale, y: scale)
         page.draw(with: .mediaBox, to: context)
@@ -541,7 +527,7 @@ enum TestPDF {
         return [p[0], p[1], p[2]]
     }
 
-    static func image(_ context: CGContext) -> NSImage? {
-        context.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+    static func image(_ context: CGContext) -> PlatformImage? {
+        context.makeImage().map { PlatformImage(pixels: $0) }
     }
 }

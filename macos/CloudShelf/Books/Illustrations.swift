@@ -42,7 +42,7 @@ struct IllustrationOverlay: View {
 }
 
 /// A second sandboxed view of the chapter in the shared engine's transcript mode.
-struct TranscriptWebView: NSViewRepresentable {
+struct TranscriptWebView: PlatformViewRepresentable {
     let book: EpubBook
     let path: String
     let timing: NarrationChapter
@@ -50,14 +50,14 @@ struct TranscriptWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: EpubWebView.configuration(book: book))
-        view.setValue(false, forKey: "drawsBackground")
+        view.clearBackground()
         view.navigationDelegate = context.coordinator
         return view
     }
 
-    func updateNSView(_ view: WKWebView, context: Context) {
+    func updatePlatformView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         if coordinator.path != path {
             coordinator.path = path

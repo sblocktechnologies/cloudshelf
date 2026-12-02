@@ -12,8 +12,15 @@ final class AppModel {
     private(set) var itemsByID: [String: MediaItem] = [:]
     private(set) var isLoading = false
     var lastError: String?
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
     /// Width over height of artwork that has loaded, so cards match art without a package record.
     var artworkRatios: [URL: Double] = [:]
+
+    #if !os(macOS)
+    /// What the iOS root view presents over the shelf. See `showReader` in `Core/Platform.swift`.
+    var presentedReaderID: String?
+    var showsNowPlaying = false
+    #endif
 
     let recents = RecentStore()
     let music = MusicPlayer()
@@ -23,6 +30,9 @@ final class AppModel {
     let activity = ActivityStore()
     let annotations = AnnotationStore()
     let offline = OfflineStore()
+    /// Offline-first video watch state and notebook page drafts, for the video and notebook screens.
+    let watchState = WatchStateStore()
+    let notebookDrafts = NotebookDraftStore()
     let saves = GameSaveStore(device: ProgressSync.deviceID)
     let widgets = WidgetPublisher()
 
@@ -32,6 +42,22 @@ final class AppModel {
         if loadSaved, let cached = CatalogCache.load() { install(cached) }
         offline.app = self
         widgets.app = self
+        recents.describe = { [weak self] id in self?.item(id).map { ($0.title, $0.cover?.absoluteString) } }
+        recents.onRecord = { [weak self] in self?.widgets.schedule() }
+        #if !os(macOS)
+        if loadSaved { DownloadNotifications.shared.attach(offline) }
+        #endif
+        // The Now playing widget's buttons. See `MusicWidgetViews.swift`.
+        if loadSaved {
+            MusicWidgetControl.handler = { [weak self] command in
+                guard let music = self?.music else { return }
+                switch command {
+                case .previous: music.previous()
+                case .toggle: await self?.widgets.musicToggle()
+                case .next: music.next()
+                }
+            }
+        }
         saves.client = { [weak self] in self?.client }
         music.app = self
         watch.app = self
@@ -40,9 +66,28 @@ final class AppModel {
         activity.app = self
         annotations.app = self
         music.tracker.app = self
+        watchState.client = { [weak self] in self?.client }
+        watchState.itemExists = { [weak self] in self?.item($0) != nil }
+        // Every local video checkpoint also goes to the `video` progress stream, as on Android.
+        watchState.onLocal = { [weak self] row in
+            self?.progress.saveInBackground(itemID: row.itemId, kind: "video", content: row.fileSha256.lowercased(),
+                                            locator: SyncLocator(page: 0, fraction: 0, position: row.positionSeconds,
+                                                                 duration: row.durationSeconds, completed: row.completed))
+        }
+        notebookDrafts.client = { [weak self] in self?.client }
+        // Downloads that were queued or running when the app last stopped go on.
+        if loadSaved, !needsServerSetup { offline.resume() }
     }
 
     var isConfigured: Bool { client != nil }
+
+    /// Android's `needsServerSetup`: true until both a server address and an access token are saved.
+    /// On iOS the address travels in a device backup and the token does not, so a restored device
+    /// has a server and no token.
+    var needsServerSetup: Bool {
+        guard let config else { return true }
+        return config.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     func apply(_ config: ServerConfig) {
         self.config = config
@@ -57,33 +102,74 @@ final class AppModel {
         Task { await refresh() }
     }
 
-    func refresh() async {
-        guard let client else { lastError = APIError.notConfigured.localizedDescription; return }
-        isLoading = true
-        defer { isLoading = false }
+    /// Refreshes the catalog and then the synced state, with Android's rules.
+    ///
+    /// Every library the server lists is fetched whole. A library that answered is installed and
+    /// saved even when another failed; only after all of them answered are libraries the server no
+    /// longer lists removed and stale downloads cleaned up. The last saved catalog stays on screen
+    /// throughout, so the shelf and downloaded items work with no connection. `silent` is for the
+    /// refresh on returning to the app: no spinner, and a failure leaves `lastError` alone.
+    func refresh(silent: Bool = false) async {
+        guard let client else { if !silent { lastError = APIError.notConfigured.localizedDescription }; return }
+        if let refreshing { await refreshing.value; return }
+        if !silent { isLoading = true }
+        let task = Task { await runRefresh(client, silent: silent) }
+        refreshing = task
+        await task.value
+        refreshing = nil
+        isLoading = false
+    }
+
+    private func runRefresh(_ client: APIClient, silent: Bool) async {
         do {
             let libs = try await client.libraries()
-            var next: [String: LibraryCatalog] = [:]
-            try await withThrowingTaskGroup(of: LibraryCatalog.self) { group in
-                for lib in libs { group.addTask { try await client.catalog(lib.id) } }
-                for try await catalog in group { next[catalog.library.id] = catalog }
+            var fetched: [String: LibraryCatalog] = [:]
+            var failure: (any Error)?
+            await withTaskGroup(of: Result<LibraryCatalog, any Error>.self) { group in
+                for lib in libs { group.addTask { do { return .success(try await client.catalog(lib.id)) } catch { return .failure(error) } } }
+                for await result in group {
+                    switch result {
+                    case .success(let catalog): fetched[catalog.library.id] = catalog
+                    case .failure(let error): failure = failure ?? error
+                    }
+                }
             }
-            let snapshot = CatalogCache.Snapshot(libraries: libs, catalogs: next)
+            let complete = failure == nil
+            // Part-way: libraries that answered are updated and nothing is removed.
+            let known = Set(libs.map(\.id))
+            let snapshot = CatalogCache.Snapshot(
+                libraries: complete ? libs : libs.filter { fetched[$0.id] != nil || catalogs[$0.id] != nil } + libraries.filter { !known.contains($0.id) },
+                catalogs: complete ? fetched : catalogs.merging(fetched) { _, new in new })
             install(snapshot)
             try? CatalogCache.save(snapshot)
+            if let failure { throw failure }
             lastError = nil
+            offline.catalogChanged()
+            offline.resume()
+            // `-downloadItem ITEM_ID` queues one download once the catalog is here, for checks without taps.
+            if let id = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["downloadItem"] as? String, let item = item(id) {
+                offline.enqueue([item])
+            }
             await music.refreshState()
             await watch.refresh()
-            await progress.pull()
+            await notebookDrafts.retryDirtyDrafts()
+            Task { await progress.refresh() }
             await activity.sync()
             widgets.schedule()
         } catch {
-            lastError = error.localizedDescription
+            if !silent || libraries.isEmpty { lastError = APIError.refreshText(error) }
+            offline.resume()
+            // Progress and activity sync do not wait on the catalog, as in Android's `onResume`.
+            Task { await progress.refresh() }
+            await activity.sync()
         }
     }
 
+    /// What a failed refresh says. The rule is `APIError.refreshText`.
+    nonisolated static func refreshMessage(_ error: any Error) -> String { APIError.refreshText(error) }
+
     func install(_ snapshot: CatalogCache.Snapshot) {
-        libraries = snapshot.libraries
+        libraries = snapshot.libraries.sortedByName()
         catalogs = snapshot.catalogs
         itemsByID = Dictionary(snapshot.catalogs.values.flatMap(\.items).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -110,21 +196,44 @@ final class AppModel {
     }
 }
 
-/// Items opened on this Mac, newest first, with the time of each open.
+/// Items opened on this device, newest first: Android's `RecentlyOpenedStore`. Each entry keeps
+/// the title and cover of its item, for the widgets. Never synced.
 @Observable
 final class RecentStore {
-    private(set) var opens: [(id: String, at: Date)]
-    private let key = "recentlyOpenedAt"
+    private(set) var entries: [RecentlyOpenedItem]
+    /// The title and cover address of an item, from the catalog. Set by the app's model.
+    @ObservationIgnored var describe: (String) -> (title: String, cover: String?)? = { _ in nil }
+    /// Runs after every recorded open. The widgets redraw from it.
+    @ObservationIgnored var onRecord: () -> Void = {}
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Android's preferences file and key, joined.
+    static let key = "recently_opened_widget.items"
+    private static let oldKey = "recentlyOpenedAt"
 
-    init() {
-        let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-        opens = saved.map { ($0.key, Date(timeIntervalSince1970: $0.value)) }.sorted { $0.at > $1.at }
+    var opens: [(id: String, at: Date)] {
+        entries.map { ($0.id, Date(timeIntervalSince1970: Double($0.openedAt) / 1000)) }
     }
 
-    func record(_ id: String) {
-        opens.removeAll { $0.id == id }
-        opens.insert((id, Date()), at: 0)
-        opens = Array(opens.prefix(50))
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: opens.map { ($0.id, $0.at.timeIntervalSince1970) }), forKey: key)
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let saved = defaults.string(forKey: Self.key) {
+            entries = RecentlyOpened.decode(saved)
+        } else {
+            // Builds before the widgets kept only the time of each open.
+            let old = defaults.dictionary(forKey: Self.oldKey) as? [String: Double] ?? [:]
+            entries = RecentlyOpened.decode(RecentlyOpened.encode(old.map {
+                RecentlyOpenedItem(id: $0.key, title: "", coverUrl: nil, openedAt: Int64($0.value * 1000))
+            }.sorted { ($0.openedAt, $0.id) > ($1.openedAt, $1.id) }))
+        }
+    }
+
+    func record(_ id: String, at date: Date = Date()) {
+        let known = describe(id)
+        let title = known?.title ?? entries.first { $0.id == id }?.title ?? ""
+        entries = RecentlyOpened.update(entries, opened: RecentlyOpenedItem(
+            id: id, title: title.isEmpty ? RecentlyOpened.untitled : title, coverUrl: known?.cover,
+            openedAt: Int64((date.timeIntervalSince1970 * 1000).rounded())))
+        defaults.set(RecentlyOpened.encode(entries), forKey: Self.key)
+        onRecord()
     }
 }

@@ -1,4 +1,3 @@
-import AppKit
 import ImageIO
 import Synchronization
 import SwiftUI
@@ -9,21 +8,27 @@ nonisolated final class ImageLoader: Sendable {
     private let cache = ImageCache()
     /// Loads in progress, so a page requested again while downloading joins the first request
     /// instead of fetching the same 10 MB scan twice.
-    private let inFlight = Mutex<[String: Task<NSImage, any Error>]>([:])
+    private let inFlight = Mutex<[String: Task<PlatformImage, any Error>]>([:])
 
     init(client: APIClient) { self.client = client }
 
     /// Runs off the main actor: archive reads and ImageIO decoding of large scans are slow.
-    @concurrent func image(_ url: URL, maxPixel: Int) async throws -> NSImage {
+    @concurrent func image(_ url: URL, maxPixel: Int) async throws -> PlatformImage {
         let key = "\(url.absoluteString)#\(maxPixel)"
         if let hit = cache.get(key as NSString) { return hit }
         let task = inFlight.withLock { running in
             if let existing = running[key] { return existing }
-            let task = Task<NSImage, any Error> {
+            let task = Task<PlatformImage, any Error> {
                 defer { _ = self.inFlight.withLock { $0.removeValue(forKey: key) } }
-                let data = url.scheme == LocalComicArchives.scheme
-                    ? try LocalComicArchives.shared.data(for: url)
-                    : try await self.client.data(url)
+                let data: Data
+                if url.scheme == LocalComicArchives.scheme {
+                    data = try LocalComicArchives.shared.data(for: url)
+                } else if url.isFileURL {
+                    // A picture of a downloaded narration package.
+                    data = try Data(contentsOf: url, options: .mappedIfSafe)
+                } else {
+                    data = try await self.client.data(for: self.client.artworkRequest(url)).0
+                }
                 guard let image = Self.decode(data, maxPixel: maxPixel) else { throw URLError(.cannotDecodeContentData) }
                 self.cache.set(key as NSString, image)
                 return image
@@ -34,7 +39,7 @@ nonisolated final class ImageLoader: Sendable {
         return try await task.value
     }
 
-    static func decode(_ data: Data, maxPixel: Int) -> NSImage? {
+    static func decode(_ data: Data, maxPixel: Int) -> PlatformImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }
         let options: [CFString: Any] = [
@@ -44,20 +49,46 @@ nonisolated final class ImageLoader: Sendable {
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return PlatformImage(pixels: cg)
+    }
+
+    /// The most decoded pixels to keep in memory, in bytes. A Mac keeps 512 MB. An iPhone or
+    /// iPad keeps a thirty-second of its memory, held between 64 and 192 MB.
+    static func memoryLimit(physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
+        #if os(macOS)
+        512 << 20
+        #else
+        min(max(Int(physicalMemory / 32), 64 << 20), 192 << 20)
+        #endif
     }
 }
 
 nonisolated private final class ImageCache: @unchecked Sendable {
-    private let storage: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.totalCostLimit = 512 << 20
+    private let storage: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
+        cache.totalCostLimit = ImageLoader.memoryLimit()
         return cache
     }()
 
-    func get(_ key: NSString) -> NSImage? { storage.object(forKey: key) }
+    #if !os(macOS)
+    /// iOS ends an app that holds on to memory after a warning, so the decoded images go.
+    private nonisolated(unsafe) var warning: (any NSObjectProtocol)?
 
-    func set(_ key: NSString, _ image: NSImage) {
+    init() {
+        warning = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                                         object: nil, queue: nil) { [weak self] _ in
+            self?.storage.removeAllObjects()
+        }
+    }
+
+    deinit {
+        if let warning { NotificationCenter.default.removeObserver(warning) }
+    }
+    #endif
+
+    func get(_ key: NSString) -> PlatformImage? { storage.object(forKey: key) }
+
+    func set(_ key: NSString, _ image: PlatformImage) {
         let cost = Int(image.size.width * image.size.height * 4)
         storage.setObject(image, forKey: key, cost: cost)
     }
@@ -71,13 +102,22 @@ struct RemoteImage<Placeholder: View>: View {
     @ViewBuilder var placeholder: () -> Placeholder
 
     @Environment(AppModel.self) private var app
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
+    /// The URL `image` belongs to, so a retry of the same URL keeps what is on screen.
+    @State private var imageURL: URL?
+    /// Rises to load again after `ArtworkRetry` asked and the image was still missing.
+    @State private var retry = 0
     @State private var failed = false
+
+    nonisolated private struct Load: Hashable {
+        let url: URL?
+        let retry: Int
+    }
 
     var body: some View {
         Group {
             if let image {
-                Image(nsImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: contentMode)
@@ -85,9 +125,15 @@ struct RemoteImage<Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: url) {
-            image = nil
-            guard let url, let loader = app.images else { return }
+        .onChange(of: ArtworkRetry.shared.generation) {
+            if image == nil, url != nil { retry += 1 }
+        }
+        .task(id: Load(url: url, retry: retry)) {
+            if imageURL != url {
+                image = nil
+                imageURL = url
+            }
+            guard image == nil, let url, let loader = app.images else { return }
             for attempt in 0..<3 {
                 do {
                     let loaded = try await loader.image(url, maxPixel: maxPixel)

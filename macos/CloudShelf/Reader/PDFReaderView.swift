@@ -2,7 +2,8 @@ import PDFKit
 import SwiftUI
 
 extension MediaFile {
-    var isPDF: Bool { mediaType == "application/pdf" || name.lowercased().hasSuffix(".pdf") }
+    /// Android's `ReaderLauncher.isPdf`: the media type compares without case.
+    var isPDF: Bool { mediaType.lowercased() == "application/pdf" || name.lowercased().hasSuffix(".pdf") }
 }
 
 /// Opens a PDF from a book or comics library. Pages are drawn by PDFKit. A book PDF with text also
@@ -41,9 +42,9 @@ struct PDFReaderView: View {
             if let localURL {
                 if choice == .text, offersText {
                     if let edition {
-                        EpubReaderView(item: item, url: edition.url, sha: sha,
-                                       pdf: PDFTextBinding(map: edition.map, startPage: handoff, pageChanged: { currentPage = $0 },
-                                                           readingLayout: readingLayout))
+                        BookTextEditionView(item: item, url: edition.url, sha: sha,
+                                            pdf: PDFTextBinding(map: edition.map, startPage: handoff, pageChanged: { currentPage = $0 },
+                                                                readingLayout: readingLayout))
                     } else if let editionMessage {
                         ContentUnavailableView {
                             Label("Could not prepare the reflowed text", systemImage: "exclamationmark.triangle")
@@ -63,7 +64,7 @@ struct PDFReaderView: View {
                 LoadingView(title: "Opening \(item.title)", detail: "Downloading the PDF", progress: progress)
             }
         }
-        .frame(minWidth: 600, minHeight: 500)
+        .windowMinSize(width: 600, height: 500)
         .task { await open() }
         .onChange(of: choice) {
             // The other view opens on the page this one was on.
@@ -222,8 +223,8 @@ final class PDFPagesModel {
         guard let view else { return }
         for (index, selection) in matchSelections {
             selection.color = index == current
-                ? NSColor(srgbRed: 1, green: 0.54, blue: 0.24, alpha: 0.78)
-                : NSColor(srgbRed: 1, green: 0.79, blue: 0.30, alpha: 0.45)
+                ? PlatformColor(srgbRed: 1, green: 0.54, blue: 0.24, alpha: 0.78)
+                : PlatformColor(srgbRed: 1, green: 0.79, blue: 0.30, alpha: 0.45)
         }
         view.highlightedSelections = matchSelections.isEmpty ? nil : matchSelections.keys.sorted().compactMap { matchSelections[$0] }
         if jump, let current, let selection = matchSelections[current] {
@@ -324,7 +325,7 @@ struct PDFPagesView: View {
             theme.page.ignoresSafeArea()
             if ready {
                 PDFKitView(model: reader, layout: layout, twoPages: showsTwo, rightToLeft: rightToLeft,
-                           background: NSColor(theme.page)) { key in handle(key) }
+                           background: PlatformColor(theme.page)) { key in handle(key) }
                     .background { GeometryReader { geo in Color.clear.onAppear { viewSize = geo.size }.onChange(of: geo.size) { viewSize = geo.size } } }
             } else if let message {
                 Text(message).foregroundStyle(.secondary)
@@ -365,7 +366,7 @@ struct PDFPagesView: View {
                     .keyboardShortcut("-")
                 Button { reader.view?.autoScales = true } label: { Label("Actual Size", systemImage: "1.magnifyingglass") }
                     .keyboardShortcut("0")
-            }
+            } label: { Label("Zoom", systemImage: "magnifyingglass") }
         }
         .task { await load() }
         .onChange(of: reader.pageIndex) { scheduleSave(); tracker?.touch(); pageChanged(reader.pageIndex) }
@@ -408,7 +409,7 @@ struct PDFPagesView: View {
                 .id(entry.id)
             }
             .buttonStyle(.plain)
-            .frame(width: 360, height: 460)
+            .panelSize(width: 360, height: 460)
             .onAppear { if let currentEntry { proxy.scrollTo(currentEntry, anchor: .center) } }
         }
     }
@@ -517,17 +518,17 @@ struct PDFPagesView: View {
 }
 
 /// Hosts PDFKit's view. Page-turn keys go to the reader so they work as in the comic reader.
-struct PDFKitView: NSViewRepresentable {
+struct PDFKitView: PlatformViewRepresentable {
     enum Key { case left, right, space, home, end }
 
     let model: PDFPagesModel
     let layout: PageLayout
     let twoPages: Bool
     let rightToLeft: Bool
-    var background: NSColor = .black
+    var background: PlatformColor = .black
     let onKey: (Key) -> Void
 
-    func makeNSView(context: Context) -> KeyedPDFView {
+    func makePlatformView(context: Context) -> KeyedPDFView {
         let view = KeyedPDFView()
         view.backgroundColor = background
         view.document = model.document
@@ -538,7 +539,7 @@ struct PDFKitView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: KeyedPDFView, context: Context) {
+    func updatePlatformView(_ view: KeyedPDFView, context: Context) {
         view.onKey = onKey
         if view.backgroundColor != background { view.backgroundColor = background }
         apply(to: view)
@@ -579,6 +580,8 @@ struct PDFKitView: NSViewRepresentable {
 final class KeyedPDFView: PDFView {
     var onKey: ((PDFKitView.Key) -> Void)?
 
+    // iOS reads a PDF's pages in its own page reader, which has the keys and the tap zones.
+    #if os(macOS)
     override func keyDown(with event: NSEvent) {
         // Modified keys (Command-arrow and the like) keep PDFKit's own meaning.
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return super.keyDown(with: event) }
@@ -591,4 +594,5 @@ final class KeyedPDFView: PDFView {
         default: super.keyDown(with: event)
         }
     }
+    #endif
 }

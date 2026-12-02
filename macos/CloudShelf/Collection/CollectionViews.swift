@@ -1,10 +1,18 @@
 import SwiftUI
 
 enum Theme {
-    static let background = Color(red: 0.07, green: 0.07, blue: 0.08)
     static let shelf = Color(red: 0.24, green: 0.17, blue: 0.11)
+    #if os(macOS)
+    static let background = Color(red: 0.07, green: 0.07, blue: 0.08)
     static let gold = Color(red: 0.86, green: 0.69, blue: 0.32)
     static let offline = Color(red: 0.36, green: 0.78, blue: 0.45)
+    #else
+    // On iOS every screen wears the app theme, as on Android: the page, the selection edge and
+    // the on-device mark come from the current scheme.
+    static var background: Color { AppThemeStore.shared.colors.background }
+    static var gold: Color { AppThemeStore.shared.colors.primary }
+    static var offline: Color { AppThemeStore.shared.colors.tertiary }
+    #endif
 }
 
 /// One object on a shelf: a single item, or a grouped album or series.
@@ -280,9 +288,9 @@ struct OfflineBadge: View {
             } else {
                 switch offline.state(of: items) {
                 case .all:
-                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(.white, Theme.offline).help("On this Mac")
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(.white, Theme.offline).help("On this \(Platform.device)")
                 case .some:
-                    Image(systemName: "circle.lefthalf.filled").foregroundStyle(Theme.offline).help("Partly on this Mac")
+                    Image(systemName: "circle.lefthalf.filled").foregroundStyle(Theme.offline).help("Partly on this \(Platform.device)")
                 case .none:
                     EmptyView()
                 }

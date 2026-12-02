@@ -34,7 +34,7 @@ nonisolated enum TextLayerStore {
 
     static func refresh(itemID: String, sha: String, client: APIClient, in directory: URL = directory) async -> Refresh {
         let paths = files(sha, in: directory)
-        var request = client.request(client.url("/api/v1/items/\(itemID)/text-layer"))
+        var request = client.jsonRequest(client.url("/api/v1/items/\(APIClient.encodeSegment(itemID))/text-layer"))
         let hasCache = FileManager.default.fileExists(atPath: paths.json.path)
         if hasCache, let etag = try? String(contentsOf: paths.etag, encoding: .utf8) {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")

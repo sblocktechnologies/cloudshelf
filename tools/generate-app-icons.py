@@ -4,7 +4,7 @@
 Usage: generate-app-icons.py  (run from the repository root)
 
 Writes the Android legacy launcher mipmaps, the in-app logo, the adaptive icon foreground, the
-web app icons, and the Mac AppIcon set. The master is full-bleed square artwork; platforms that
+web app icons, and the Mac and iOS AppIcon sets. The master is full-bleed square artwork; platforms that
 mask icons (Android, iOS, browsers) get it square, and the Mac gets Apple's rounded tile.
 """
 from pathlib import Path
@@ -14,6 +14,7 @@ MASTER = Path("docs/design/app-icon/cloudshelf-icon-1024.png")
 RES = Path("android/app/src/main/res")
 WEB = Path("internal/server/web")
 MAC = Path("macos/CloudShelf/Assets.xcassets/AppIcon.appiconset")
+IOS = Path("ios/CloudShelf/Assets.xcassets/AppIcon.appiconset")
 GROUND = (120, 150, 190)  # cloudshelf_icon_background; hidden behind the opaque foreground.
 
 
@@ -77,6 +78,9 @@ def main():
     canvas.paste(body, (100, 100), body)
     for size in (16, 32, 64, 128, 256, 512, 1024):
         save(scaled(canvas, size), MAC / f"icon_{size}.png")
+
+    # iOS: the full square; the system masks it.
+    save(master, IOS / "icon_1024.png")
     print("ok")
 
 

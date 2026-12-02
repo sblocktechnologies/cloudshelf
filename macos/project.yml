@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.sblock
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
   createIntermediateGroups: true
 configFiles:
   Debug: Signing.xcconfig
@@ -78,6 +79,161 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CloudShelf.app/Contents/MacOS/CloudShelf"
+  # The iPhone and iPad app. It compiles the Mac app's folders, less the Mac-only files listed
+  # here, plus the iOS-only sources in ../ios. See docs/ios-app.md.
+  CloudShelfiOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: CloudShelf
+        excludes:
+          - Info.plist
+          - CloudShelf.entitlements
+          - Assets.xcassets
+          - App/CloudShelfApp.swift
+          - App/RootView.swift
+          - App/GamepadBridge.swift
+          - Games/GameLauncher.swift
+      - path: ../ios/CloudShelf
+        excludes:
+          - Info.plist
+          - CloudShelf.entitlements
+      - path: ../clients/reader/cloudshelf-reader.js
+        buildPhase: resources
+      - Shared
+      # The licence texts Android ships: the system marks and the JMdict glosses.
+      - path: ../android/app/src/main/assets/licenses
+        buildPhase: resources
+        type: folder
+    dependencies:
+      - target: CloudShelfiOSWidget
+    info:
+      path: ../ios/CloudShelf/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.sblock.cloudshelf
+            # One scheme per theme, so a widget's link can ask for that theme's launch screen.
+            CFBundleURLSchemes: [cloudshelf, cloudshelf-daylight, cloudshelf-midnight, cloudshelf-paper, cloudshelf-eink, cloudshelf-night]
+        CloudShelfAppGroup: $(CLOUDSHELF_IOS_APP_GROUP)
+        UIBackgroundModes: [audio]
+        # The activity timer shows on the Lock Screen and in the Dynamic Island while it runs.
+        NSSupportsLiveActivities: true
+        # Downloaded games are visible in Files, so an emulator can open them where they are.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # Emulators asked about with canOpenURL before a hand-off.
+        LSApplicationQueriesSchemes: [retroarch, delta, provenance]
+        # Plain HTTP is allowed to any server, as on Android: the server is on a private network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: CloudShelf connects to your CloudShelf server on your network.
+        GCSupportsControllerUserInteraction: true
+        # The launch screen is the page colour of Daylight or Midnight, with the system's light or dark.
+        # iOS cannot read the saved theme here. A start from a widget's link shows the theme's own
+        # page colour, picked by the link's scheme. See `LaunchTheme`.
+        UILaunchScreens:
+          UIDefaultLaunchScreen: system
+          UILaunchScreenDefinitions:
+            - UILaunchScreenIdentifier: system
+              UIColorName: LaunchBackground
+            - UILaunchScreenIdentifier: daylight
+              UIColorName: LaunchDaylight
+            - UILaunchScreenIdentifier: midnight
+              UIColorName: LaunchMidnight
+            - UILaunchScreenIdentifier: paper
+              UIColorName: LaunchPaper
+            - UILaunchScreenIdentifier: eink
+              UIColorName: LaunchEink
+            - UILaunchScreenIdentifier: night
+              UIColorName: LaunchNight
+          UIURLToLaunchScreenAssociations:
+            cloudshelf: system
+            cloudshelf-daylight: daylight
+            cloudshelf-midnight: midnight
+            cloudshelf-paper: paper
+            cloudshelf-eink: eink
+            cloudshelf-night: night
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sblock.cloudshelf
+        PRODUCT_NAME: CloudShelf
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ../ios/CloudShelf/CloudShelf.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: CloudShelf
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
+        INFOPLIST_KEY_NSHumanReadableCopyright: S-Block Technologies LLC
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  CloudShelfiOSWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CloudShelfWidget
+        excludes:
+          - Info.plist
+          - CloudShelfWidget.entitlements
+      - Shared
+    info:
+      path: ../ios/CloudShelfWidget/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: CloudShelf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        CloudShelfAppGroup: $(CLOUDSHELF_IOS_APP_GROUP)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sblock.cloudshelf.widget
+        PRODUCT_NAME: CloudShelfWidget
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ../ios/CloudShelfWidget/CloudShelfWidget.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+  CloudShelfiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      # The Mac tests that are platform-neutral, from the same files.
+      - path: CloudShelfTests
+        excludes:
+          # Draws Mac screens off screen with AppKit.
+          - ScreenSnapshots.swift
+      - ../ios/CloudShelfTests
+    dependencies:
+      - target: CloudShelfiOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CloudShelf.app/CloudShelf"
+  # Taps through the iOS app against the development server. See docs/ios-app.md.
+  CloudShelfiOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - ../ios/CloudShelfUITests
+    dependencies:
+      - target: CloudShelfiOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_TARGET_NAME: CloudShelfiOS
+        # XCTestCase is not bound to the main actor, so each test class says `@MainActor` itself.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   CloudShelf:
     build:
@@ -87,3 +243,25 @@ schemes:
     test:
       targets:
         - CloudShelfTests
+  CloudShelfiOS:
+    build:
+      targets:
+        CloudShelfiOS: all
+        CloudShelfiOSTests: [test]
+        CloudShelfiOSUITests: [test]
+    test:
+      targets:
+        - CloudShelfiOSTests
+        # One simulator: the UI tests share the development server and must not run on clones.
+        - name: CloudShelfiOSUITests
+          parallelizable: false
+  # The UI tests alone, so they build and run while the unit test target is being changed.
+  CloudShelfiOSUITests:
+    build:
+      targets:
+        CloudShelfiOS: all
+        CloudShelfiOSUITests: [test]
+    test:
+      targets:
+        - name: CloudShelfiOSUITests
+          parallelizable: false

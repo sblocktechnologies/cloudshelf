@@ -43,43 +43,22 @@ extension AppModel {
     }
 }
 
-/// Server-backed watch progress for video.
+/// Watch progress for the video views. It reads and writes through `WatchStateStore`, so both
+/// Apple apps keep the watch state by Android's rules: a checkpoint is saved on disk first, a
+/// refused save stays local, and an episode is watched only when it played to its end.
 @Observable
 final class WatchStore {
     weak var app: AppModel?
-    private(set) var progress: [String: VideoProgress] = [:]
+
+    var progress: [String: VideoProgress] { app?.watchState.progress ?? [:] }
 
     func refresh() async {
-        guard let client = app?.client else { return }
-        if let state: VideoState = try? await client.get("/api/v1/video/state") {
-            progress = Dictionary(state.items.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
-        }
+        try? await app?.watchState.refresh()
     }
 
-    func save(itemID: String, sha: String, position: Double, duration: Double) async {
-        guard let client = app?.client, duration > 0, position.isFinite else { return }
-        struct Body: Encodable {
-            let fileSha256: String
-            let positionSeconds: Double
-            let durationSeconds: Double
-            let completed: Bool
-            let revision: Int?
-        }
-        let completed = position >= duration * 0.92
-        let body = Body(fileSha256: sha, positionSeconds: max(0, position), durationSeconds: duration,
-                        completed: completed, revision: progress[itemID]?.revision)
-        do {
-            let data = try await client.send("PUT", "/api/v1/video/progress/\(itemID)", json: body)
-            if let saved = try? JSONDecoder().decode(Envelope<VideoProgress>.self, from: data).data {
-                progress[itemID] = saved
-            }
-        } catch let error as APIError where error.statusCode == 409 {
-            // Another device moved on. Take the server's row and try once more.
-            await refresh()
-            if progress[itemID]?.revision != body.revision {
-                await save(itemID: itemID, sha: sha, position: position, duration: duration)
-            }
-        } catch {}
+    /// `completed` is true only when playback reached the end of the file. There is no threshold.
+    func save(itemID: String, sha: String, position: Double, duration: Double, completed: Bool = false) async {
+        await app?.watchState.update(itemID: itemID, sha256: sha, position: position, duration: duration, completed: completed)
     }
 }
 
@@ -208,7 +187,7 @@ struct VideoPlayerView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var player = AVPlayer()
+    @State private var player = AudioMute.player()
     @State private var playback: VideoPlayback?
     @State private var message: String?
     @State private var lastSaved = Date.distantPast
@@ -226,10 +205,10 @@ struct VideoPlayerView: View {
                 LoadingView(title: "Preparing \(item.title)", detail: "The first play of an episode can take a minute.")
             }
         }
-        .frame(minWidth: 640, minHeight: 360)
+        .windowMinSize(width: 640, height: 360)
         .toolbar {
             if let next = nextEpisode {
-                Button { saveNow(); dismissWindow(); app.open(next, openWindow: openWindow) } label: {
+                Button { saveNow(); app.closeReader(dismissWindow: dismissWindow); app.open(next, openWindow: openWindow) } label: {
                     Label("Next Episode", systemImage: "forward.end")
                 }
             }
@@ -247,7 +226,7 @@ struct VideoPlayerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)) { note in
             guard (note.object as? AVPlayerItem) === player.currentItem else { return }
-            saveNow()
+            saveNow(completed: true)
         }
     }
 
@@ -296,16 +275,18 @@ struct VideoPlayerView: View {
         }
     }
 
-    private func saveNow() {
+    /// `completed` only when the file played to its end, as on Android.
+    private func saveNow(completed: Bool = false) {
         guard let pb = playback, let current = player.currentItem else { return }
         let position = current.currentTime().seconds
         var duration = current.duration.seconds
         if !duration.isFinite || duration <= 0 { duration = item.media?.anime?.durationSeconds ?? 0 }
         guard position.isFinite, position > 1 else { return }
-        Task { await app.watch.save(itemID: item.id, sha: pb.fileSha256, position: position, duration: duration) }
+        Task { await app.watch.save(itemID: item.id, sha: pb.fileSha256, position: position, duration: duration, completed: completed) }
     }
 }
 
+#if os(macOS)
 /// AVPlayerView keeps native macOS controls, full screen and Picture in Picture.
 struct PlayerLayerView: NSViewRepresentable {
     let player: AVPlayer
@@ -323,6 +304,23 @@ struct PlayerLayerView: NSViewRepresentable {
         if view.player !== player { view.player = player }
     }
 }
+#else
+/// AVPlayerViewController keeps the native iOS controls, subtitles menu and Picture in Picture.
+struct PlayerLayerView: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.allowsPictureInPicturePlayback = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+    }
+}
+#endif
 
 /// Remembers the subtitle track you pick, by name and then language, so the next episode
 /// opens with the same one. Turning subtitles off is remembered too.

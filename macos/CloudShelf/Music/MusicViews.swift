@@ -224,7 +224,7 @@ struct AlbumView: View {
         add("Format", music?.codec?.uppercased())
         let bytes = tracks.flatMap(\.files).reduce(0) { $0 + $1.size }
         add("Size", bytes > 0 ? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) : nil)
-        add("Stored", state == .all ? "On this Mac" : state == .some ? "Partly on this Mac" : nil)
+        add("Stored", state == .all ? "On this \(Platform.device)" : state == .some ? "Partly on this \(Platform.device)" : nil)
         if let time = app.timeSpentFact(itemIDs: Set(tracks.map(\.id))) { rows.append(time) }
         return rows
     }
@@ -406,7 +406,7 @@ struct MiniPlayerBar: View {
         let music = app.music
         HStack(spacing: 14) {
             if let track = music.current {
-                Button { openWindow(id: "now-playing") } label: {
+                Button { app.showNowPlaying(openWindow: openWindow) } label: {
                     HStack(spacing: 10) {
                         RemoteImage(url: track.cover, maxPixel: 120) { GeneratedCover(title: track.title) }
                             .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 4))
@@ -519,7 +519,7 @@ struct NowPlayingView: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 360, minHeight: 520)
+        .windowMinSize(width: 360, height: 520)
         .background { HeroBackdrop(url: music.current?.cover) }
     }
 }
@@ -722,7 +722,7 @@ struct SoundSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 440)
+        .panelSize(width: 440)
     }
 
     private func bandBinding(_ band: Int) -> Binding<Double> {

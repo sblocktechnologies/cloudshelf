@@ -14,8 +14,8 @@ extension AppModel {
         case .game:
             Task { await games.launch(item) }
         case .comic, .book, .anime, .notebook:
-            openWindow(id: "reader", value: item.id)
-        case .unknown:
+            showReader(item.id, openWindow: openWindow)
+        case .movie, .unknown:
             break
         }
     }
@@ -71,7 +71,7 @@ struct ItemDetailView: View {
             title: item.title,
             byline: byline,
             primary: primary,
-            unavailable: "Nothing to open on this Mac.",
+            unavailable: "Nothing to open on this \(Platform.device).",
             status: status,
             secondary: secondary,
             summary: detailSummary(summary: item.summary, description: item.description ?? item.media?.notebook?.description),
@@ -114,7 +114,7 @@ struct ItemDetailView: View {
             return DetailAction(label: "Open", systemImage: "pencil") { app.open(item, openWindow: openWindow) }
         case .music, .anime:
             return DetailAction(label: "Play", systemImage: "play.fill") { app.open(item, openWindow: openWindow) }
-        case .unknown:
+        case .movie, .unknown:
             return nil
         }
     }
@@ -140,7 +140,9 @@ struct ItemDetailView: View {
         }
         if item.supportsOffline && downloaded {
             if item.type == .music { Divider() }
+            #if os(macOS)
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.offline.folder(for: item)]) }
+            #endif
             Button("Remove Download", role: .destructive) { app.offline.remove(item) }
         }
     }
@@ -153,7 +155,7 @@ struct ItemDetailView: View {
         if item.type == .game {
             if let error = app.games.lastError { return DetailStatus(text: error, isError: true) }
             if let launch = item.media?.game?.launch, GameLauncher.emulator(for: launch).url == nil {
-                return DetailStatus(text: "\(GameLauncher.emulator(for: launch).name) is not installed on this Mac.")
+                return DetailStatus(text: "\(GameLauncher.emulator(for: launch).name) is not installed on this \(Platform.device).")
             }
         }
         return nil
@@ -171,7 +173,7 @@ struct ItemDetailView: View {
         case .music: [m?.music?.artist, m?.music?.album, m?.music?.year.map(String.init)]
         case .anime: [m?.anime?.series, episodeLabel]
         case .notebook: [m?.notebook.map { "\($0.pageCount) \($0.pageCount == 1 ? "page" : "pages")" }]
-        case .unknown: [item.subtitle]
+        case .movie, .unknown: [item.subtitle]
         }
         let line = parts.compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
         return line.isEmpty ? nil : line
@@ -232,7 +234,7 @@ struct ItemDetailView: View {
             add("Format", file.name.split(separator: ".").last.map { $0.uppercased() })
             add("Size", ByteCountFormatter.string(fromByteCount: item.files.reduce(0) { $0 + $1.size }, countStyle: .file))
         }
-        if item.supportsOffline && downloaded { add("Stored", "On this Mac") }
+        if item.supportsOffline && downloaded { add("Stored", "On this \(Platform.device)") }
         if let time = app.timeSpentFact(itemIDs: [item.id]) { rows.append(time) }
         return rows
     }

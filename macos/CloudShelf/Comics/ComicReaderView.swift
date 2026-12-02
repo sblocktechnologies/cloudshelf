@@ -108,7 +108,7 @@ struct ComicReaderView: View {
                     .keyboardShortcut("-")
                 Button { resetZoom() } label: { Label("Actual Size", systemImage: "1.magnifyingglass") }
                     .keyboardShortcut("0")
-            }
+            } label: { Label("Zoom", systemImage: "magnifyingglass") }
         }
         .task { await load() }
         .onAppear { focused = true }
@@ -411,7 +411,7 @@ struct ComicPageImage: View {
     /// The page size to stream: this Mac's tallest screen in pixels plus a little headroom,
     /// capped at the decode size. About 1,800 px on a MacBook Air, which keeps pages near 1 MB.
     static var streamEdge: Int {
-        let tallest = NSScreen.screens.map { $0.frame.height * $0.backingScaleFactor }.max() ?? 2000
+        let tallest = Platform.tallestScreenPixels
         return min(maxPixel, Int(tallest * 1.1))
     }
 

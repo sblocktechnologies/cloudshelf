@@ -165,7 +165,7 @@ struct ActivityView: View {
                     Text(session.kind.label).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
                     Text(session.itemTitle).lineLimit(1)
                     Spacer()
-                    Text(session.deviceId.hasPrefix("mac-") ? "Mac" : "Phone").font(.caption).foregroundStyle(.secondary)
+                    Text(ActivityRules.deviceLabel(session.deviceId)).font(.caption).foregroundStyle(.secondary)
                     Text(hours(Double(session.activeSeconds))).monospacedDigit().frame(width: 70, alignment: .trailing)
                 }
                 .padding(.vertical, 6)

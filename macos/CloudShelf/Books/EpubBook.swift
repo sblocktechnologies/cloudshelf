@@ -17,49 +17,101 @@ nonisolated final class EpubBook: @unchecked Sendable {
     }
 
     let archive: ZipArchive
+    /// Android's chapter list (`EpubArchive.chapters`): every spine `itemref`, in order and including
+    /// `linear="no"`, whose manifest item is XHTML or HTML. A chapter's index is the synced `page` of a
+    /// book's place, so this list must be the same on every device.
+    let chapters: [EpubChapter]
+    /// The archive paths of `chapters`.
     let spine: [String]
     let toc: [TocEntry]
     let language: String?
     let rightToLeft: Bool
     let declaresVertical: Bool
+    /// What the publication says about its layout: language, writing mode, page direction.
+    let layoutHints: EpubLayoutHints
     /// The folder holding the package document; spine paths are archive paths below it.
     let packageDirectory: String
+    private let mediaTypes: [String: String]
 
     init(url: URL) throws {
-        archive = try ZipArchive(url: url)
-        if archive.contains("META-INF/encryption.xml") {
-            throw ZipArchive.ZipError.missing("an unencrypted package (this book is encrypted)")
+        let archive = try ZipArchive(url: url)
+        self.archive = archive
+        guard archive.entries.count <= 20_000 else { throw EpubError("This EPUB contains too many files") }
+        if archive.contains("META-INF/encryption.xml") { throw EpubError("Encrypted EPUBs are not supported") }
+        let container = try XMLTree.parseSafely(Self.read(archive, "META-INF/container.xml", limit: 1_048_576))
+        guard let root = container.first("rootfile") else { throw EpubError("EPUB package is missing") }
+        guard let opfPath = Self.resolvePath(base: "", href: root.attributes["full-path"] ?? "") else {
+            throw EpubError("Invalid EPUB package path")
         }
-        let container = try XMLTree.parse(archive.read("META-INF/container.xml"))
-        guard let opfPath = container.first("rootfile")?.attributes["full-path"] else {
-            throw ZipArchive.ZipError.missing("its package document")
-        }
-        let opf = try XMLTree.parse(archive.read(opfPath))
+        let opf = try XMLTree.parseSafely(Self.read(archive, opfPath, limit: 2_097_152))
         let base = (opfPath as NSString).deletingLastPathComponent
         packageDirectory = base
 
         var manifest: [String: ManifestItem] = [:]
+        var mediaTypes: [String: String] = [:]
+        var stylesheets: [String] = []
+        var navPath: String?
         for node in opf.all("item") {
-            guard let id = node.attributes["id"], let href = node.attributes["href"] else { continue }
-            manifest[id] = ManifestItem(id: id, href: Self.resolve(href, against: base),
-                                        mediaType: node.attributes["media-type"] ?? "",
-                                        properties: node.attributes["properties"] ?? "")
+            guard let path = Self.resolvePath(base: opfPath, href: node.attributes["href"] ?? "") else { continue }
+            let id = node.attributes["id"] ?? ""
+            let mediaType = node.attributes["media-type"] ?? ""
+            let properties = node.attributes["properties"] ?? ""
+            manifest[id] = ManifestItem(id: id, href: path, mediaType: mediaType, properties: properties)
+            if mediaTypes[path] == nil, mediaType == "text/css" { stylesheets.append(path) }
+            mediaTypes[path] = mediaType
+            if properties.split(separator: " ", omittingEmptySubsequences: false).contains("nav") { navPath = path }
         }
-        let spineNode = opf.first("spine")
-        spine = opf.all("itemref")
-            .filter { $0.attributes["linear"] != "no" }
-            .compactMap { $0.attributes["idref"].flatMap { manifest[$0]?.href } }
-        language = opf.first("language")?.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        rightToLeft = spineNode?.attributes["page-progression-direction"] == "rtl"
+        self.mediaTypes = mediaTypes
+
+        // Chapter names come from the EPUB 3 navigation document only, the first title for a file.
+        var labels: [String: String] = [:]
+        let navTree = navPath.flatMap { path in try? XMLTree.parseSafely(Self.read(archive, path, limit: 2_097_152)) }
+        if let navPath, let navTree {
+            for link in navTree.all("a") {
+                guard let path = Self.resolvePath(base: navPath, href: link.attributes["href"] ?? "") else { continue }
+                let title = link.allText.trimmingCharacters(in: .whitespacesAndNewlines).replacing(/\s+/, with: " ")
+                if !title.isEmpty, labels[path] == nil { labels[path] = String(title.prefix(200)) }
+            }
+        }
+
+        guard let spineNode = opf.first("spine") else { throw EpubError("EPUB package spine is missing") }
+        chapters = spineNode.all("itemref").compactMap { ref in
+            guard let path = manifest[ref.attributes["idref"] ?? ""]?.href,
+                  ["application/xhtml+xml", "text/html"].contains(mediaTypes[path] ?? "") else { return nil }
+            if let title = labels[path] { return EpubChapter(path: path, title: title, named: true) }
+            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            return EpubChapter(path: path, title: name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " "))
+        }
+        guard !chapters.isEmpty else { throw EpubError("This EPUB has no readable chapters") }
+        spine = chapters.map(\.path)
+
+        let trimmedLanguage = opf.first("language")?.allText.trimmingCharacters(in: .whitespacesAndNewlines)
+        language = trimmedLanguage.flatMap { $0.isEmpty ? nil : String($0.prefix(100)) }
+        let progression: PageProgression? = switch (spineNode.attributes["page-progression-direction"] ?? "").lowercased() {
+        case "ltr": .ltr
+        case "rtl": .rtl
+        default: nil
+        }
+        rightToLeft = progression == .rtl
         declaresVertical = opf.all("meta").contains {
             ($0.attributes["property"] == "rendition:layout-writing-mode" || $0.attributes["name"] == "primary-writing-mode")
                 && (($0.attributes["content"] ?? $0.text).contains("vertical"))
         }
+        // The writing mode is what the stylesheets and the first chapters declare, when they agree.
+        var sources: [String] = []
+        for path in stylesheets.prefix(64) {
+            if let data = try? Self.read(archive, path, limit: 1_048_576) { sources.append(String(decoding: data, as: UTF8.self)) }
+        }
+        for chapter in chapters.prefix(64) {
+            if let data = try? Self.read(archive, chapter.path, limit: 2_097_152) { sources.append(String(decoding: data, as: UTF8.self)) }
+        }
+        let declared = Set(sources.compactMap(ResolvedReaderLayout.declaredWritingMode))
+        layoutHints = EpubLayoutHints(language: language, writingMode: declared.count == 1 ? declared.first : nil, pageProgression: progression)
 
+        // The Mac's nested contents list, with fragments. Chapter names above do not use it.
         var toc: [TocEntry] = []
-        if let nav = manifest.values.first(where: { $0.properties.split(separator: " ").contains("nav") }),
-           let tree = try? XMLTree.parse(archive.read(nav.href)) {
-            let navBase = (nav.href as NSString).deletingLastPathComponent
+        if let navPath, let tree = navTree {
+            let navBase = (navPath as NSString).deletingLastPathComponent
             let tocNav = tree.all("nav").first { ($0.attributes["epub:type"] ?? $0.attributes["type"] ?? "").contains("toc") }
                 ?? tree.first("nav")
             tocNav?.walk { node, depth in
@@ -69,7 +121,7 @@ nonisolated final class EpubBook: @unchecked Sendable {
                 if !title.isEmpty { toc.append(TocEntry(title: title, path: path, fragment: fragment, depth: depth / 2)) }
             }
         }
-        if toc.isEmpty, let ncxID = spineNode?.attributes["toc"], let ncx = manifest[ncxID],
+        if toc.isEmpty, let ncxID = spineNode.attributes["toc"], let ncx = manifest[ncxID],
            let tree = try? XMLTree.parse(archive.read(ncx.href)) {
             let ncxBase = (ncx.href as NSString).deletingLastPathComponent
             tree.walk { node, depth in
@@ -80,6 +132,85 @@ nonisolated final class EpubBook: @unchecked Sendable {
             }
         }
         self.toc = toc
+    }
+
+    /// One resource of the book, by archive path, with Android's path and size checks.
+    func read(_ path: String, limit: Int = 16 * 1024 * 1024) throws -> Data {
+        try Self.read(archive, path, limit: limit)
+    }
+
+    private static func read(_ archive: ZipArchive, _ path: String, limit: Int) throws -> Data {
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !path.hasPrefix("/"), !path.contains("\\"), !path.unicodeScalars.contains(where: isControl),
+              !segments.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { throw EpubError("Invalid EPUB resource path") }
+        guard let entry = archive.entries[path] else { throw EpubError("Missing EPUB resource") }
+        guard !path.hasSuffix("/"), entry.size <= limit else { throw EpubError("EPUB resource is too large") }
+        return try archive.read(path)
+    }
+
+    /// The media type a resource is served with: the manifest's, else by extension (`EpubArchive.mediaType`).
+    func mediaType(_ path: String) -> String {
+        if let listed = mediaTypes[path] { return listed }
+        switch (path as NSString).pathExtension.lowercased() {
+        case "css": return "text/css"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "png": return "image/png"
+        case "gif": return "image/gif"
+        case "svg": return "image/svg+xml"
+        case "woff": return "font/woff"
+        case "woff2": return "font/woff2"
+        case "ttf": return "font/ttf"
+        case "otf": return "font/otf"
+        default: return "application/octet-stream"
+        }
+    }
+
+    /// The label shown for a chapter in the strip, search results and the selection card.
+    func chapterLabel(_ index: Int) -> String {
+        chapters.indices.contains(index) ? chapters[index].label(index) : "Chapter \(index + 1)"
+    }
+
+    private static func isControl(_ scalar: Unicode.Scalar) -> Bool { scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) }
+
+    /// Resolves a reference inside the book against the file that holds it (`resolveEpubPath`). Absolute
+    /// and network references, backslashes, control characters and paths that climb above the archive
+    /// root are refused. The fragment and query are dropped.
+    static func resolvePath(base: String, href: String) -> String? {
+        // What Java's URI parser, which Android uses, refuses outright.
+        let illegal: Set<Character> = [" ", "\"", "<", ">", "\\", "^", "`", "{", "|", "}"]
+        guard !href.contains(where: { illegal.contains($0) }), !href.unicodeScalars.contains(where: { isControl($0) || $0.properties.isWhitespace }) else { return nil }
+        var rest = Substring(href)
+        if let hash = rest.firstIndex(of: "#") { rest = rest[..<hash] }
+        // A scheme makes the reference absolute.
+        if let colon = rest.firstIndex(of: ":"), let first = rest.first, first.isLetter, first.isASCII,
+           rest[..<colon].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }),
+           !rest[..<colon].contains("/") {
+            return nil
+        }
+        if rest.hasPrefix("/") { return nil }
+        if let query = rest.firstIndex(of: "?") { rest = rest[..<query] }
+        // A percent sign must start a two-digit escape.
+        var index = rest.startIndex
+        while let percent = rest[index...].firstIndex(of: "%") {
+            let digits = rest[rest.index(after: percent)...].prefix(2)
+            guard digits.count == 2, digits.allSatisfy(\.isHexDigit) else { return nil }
+            index = rest.index(after: percent)
+        }
+        guard let decoded = String(rest).removingPercentEncoding else { return nil }
+        guard !decoded.contains("\\"), !decoded.unicodeScalars.contains(where: isControl) else { return nil }
+        let folder = base.lastIndex(of: "/").map { String(base[..<$0]) } ?? ""
+        let joined = decoded.isEmpty ? base : (folder.isEmpty ? decoded : folder + "/" + decoded)
+        var parts: [Substring] = []
+        for part in joined.split(separator: "/", omittingEmptySubsequences: false) {
+            switch part {
+            case "", ".": continue
+            case "..":
+                guard !parts.isEmpty else { return nil }
+                parts.removeLast()
+            default: parts.append(part)
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "/")
     }
 
     /// Japanese with right-to-left progression and no other declaration reads as vertical text,
@@ -112,6 +243,24 @@ nonisolated final class EpubBook: @unchecked Sendable {
     }
 }
 
+/// One chapter of the book (`EpubChapter`). `named` is true when `title` comes from the publication's
+/// table of contents.
+nonisolated struct EpubChapter: Hashable, Sendable {
+    let path: String
+    let title: String
+    var named = false
+
+    /// Spine position is not a chapter number: covers and front matter are spine items too.
+    func label(_ index: Int) -> String { named ? title : "Chapter \(index + 1)" }
+}
+
+/// A book that cannot be read, with Android's wording.
+nonisolated struct EpubError: LocalizedError, Equatable {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
 /// A small DOM built with XMLParser. External entities are never resolved.
 nonisolated final class XMLTree: @unchecked Sendable {
     let name: String
@@ -132,6 +281,17 @@ nonisolated final class XMLTree: @unchecked Sendable {
         parser.delegate = builder
         guard parser.parse() else { throw parser.parserError ?? ZipArchive.ZipError.malformed }
         return builder.root
+    }
+
+    /// Parses publication XML the way Android does: UTF-8, a byte order mark dropped, one plain document
+    /// type with no internal subset removed, and any other DTD or entity declaration refused.
+    static func parseSafely(_ data: Data) throws -> XMLTree {
+        var text = String(decoding: data, as: UTF8.self)
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        let plainDoctype = /(?i)<!DOCTYPE\s+[A-Za-z][\w.-]*(\s+(PUBLIC\s+("[^"]*"|'[^']*')|SYSTEM)(\s+("[^"]*"|'[^']*'))?)?\s*>/
+        if let range = text.firstRange(of: plainDoctype) { text.removeSubrange(range) }
+        guard text.firstRange(of: /(?i)<!\s*(DOCTYPE|ENTITY)/) == nil else { throw EpubError("EPUB XML declarations are not supported") }
+        return try parse(Data(text.utf8))
     }
 
     /// Local name without a namespace prefix, so `dc:language` matches `language`.

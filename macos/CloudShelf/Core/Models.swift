@@ -5,8 +5,10 @@ nonisolated struct Envelope<T: Decodable>: Decodable {
     let data: T
 }
 
+/// The server's media kinds. `movie` is a wire name with no screens of its own yet, as on Android.
 nonisolated enum MediaType: String, Codable, CaseIterable, Sendable {
     case game, comic, book, music, anime, notebook
+    case movie
     case unknown
 
     init(from decoder: Decoder) throws {
@@ -21,6 +23,7 @@ nonisolated enum MediaType: String, Codable, CaseIterable, Sendable {
         case .book: "Books"
         case .music: "Music"
         case .anime: "Video"
+        case .movie: "Movies"
         case .notebook: "Notebooks"
         case .unknown: "Other"
         }
@@ -33,6 +36,7 @@ nonisolated enum MediaType: String, Codable, CaseIterable, Sendable {
         case .book: "books.vertical"
         case .music: "music.note"
         case .anime: "tv"
+        case .movie: "film"
         case .notebook: "pencil.and.scribble"
         case .unknown: "square.grid.2x2"
         }
@@ -63,22 +67,52 @@ nonisolated struct MediaFile: Codable, Hashable, Identifiable, Sendable {
     let contentUrl: URL
 }
 
+/// Normalized bounds of the art on one face of a package, 0 to 1 from the top left.
 nonisolated struct PanelBounds: Codable, Hashable, Sendable {
     let left: Double
     let top: Double
     let right: Double
     let bottom: Double
+
+    /// Android's `PackagePanel` checks: finite, inside 0...1, and not empty.
+    var isValid: Bool {
+        [left, top, right, bottom].allSatisfy(\.isFinite) && left >= 0 && top >= 0 && right <= 1 && bottom <= 1
+            && right > left && bottom > top
+    }
 }
 
+/// The catalog's `package` record, read the way Android's `parsePackageRecord` reads it. A record
+/// that decodes is valid: it has an edition, a format, positive sizes, a known material and
+/// version 1. Anything else fails to decode, and `MediaItem` then has no package at all.
 nonisolated struct PackageInfo: Codable, Hashable, Sendable {
+    /// Upper case with underscores, such as `PS2_KEEP_CASE`.
     let format: String?
     let widthMm: Double?
     let heightMm: Double?
     let depthMm: Double?
+    /// One of `PackageInfo.materials`. `PLASTIC` when the server names none.
     let material: String?
+    /// A declared panel. Nil when the server sent none, which Android reads as the whole face.
     let front: PanelBounds?
     let spine: PanelBounds?
     let back: PanelBounds?
+    /// The edition the record describes. See `MediaItem.editionIdentity`.
+    var editionIdentity: String? = nil
+    /// `VERIFIED_EDITION`, `VERIFIED_FORMAT` or `ESTIMATED`. Names this app does not know count as `ESTIMATED`.
+    var provenance: String? = nil
+    /// Where the measurements come from.
+    var source: String? = nil
+    var region: String? = nil
+    var version: Int? = nil
+
+    static let materials: Set<String> = ["PAPER", "CARTON", "PLASTIC", "CLEAR_PLASTIC", "COLLECTION"]
+    static let provenances: Set<String> = ["VERIFIED_EDITION", "VERIFIED_FORMAT", "ESTIMATED"]
+    static let defaultSource = "Catalog package sidecar"
+
+    /// Android's enum spelling: trimmed, `-` as `_`, upper case.
+    static func enumName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "-", with: "_").uppercased()
+    }
 }
 
 /// Outer size of a physical object in millimetres: front face width, height, and spine depth.
@@ -130,6 +164,8 @@ nonisolated struct PhysicalSize: Codable, Hashable, Sendable {
             return size(n.pageHeightMm, n.pageWidthMm / n.pageHeightMm, n.pageHeightMm * (0.045 + pages / 400 * 0.105))
         case .anime:
             return size(190, 0.675, 17.1)
+        case .movie:
+            return size(190, 0.675, 13.3)
         case .unknown:
             return size(125, 1, 10.4)
         }
@@ -137,16 +173,20 @@ nonisolated struct PhysicalSize: Codable, Hashable, Sendable {
 }
 
 nonisolated struct GameLaunch: Codable, Hashable, Sendable {
+    /// `retroarch` when the server names no launcher.
     let type: String
-    let contentFileId: String?
+    /// The file to hand the emulator. A decoded item fills in its primary file when this is missing.
+    var contentFileId: String?
     let suggestedCore: String?
 }
 
 nonisolated struct GameDetails: Codable, Hashable, Sendable {
     let platformId: String?
+    /// The platform's id when the server sends no name.
     let platformName: String?
     let language: String?
-    let launch: GameLaunch?
+    /// Never nil on a decoded item: a game with no `launch` object gets the defaults.
+    var launch: GameLaunch?
 }
 
 nonisolated struct ComicDetails: Codable, Hashable, Sendable {
@@ -170,6 +210,8 @@ nonisolated struct BookDetails: Codable, Hashable, Sendable {
     let publisher: String?
     let published: String?
     let language: String?
+    let isbn: String?
+    /// Exact for PDFs, a print-length estimate for EPUBs.
     let pageCount: Int?
     let genres: [String]?
 }
@@ -187,9 +229,11 @@ nonisolated struct LyricsSummary: Codable, Hashable, Sendable {
 }
 
 nonisolated struct MusicDetails: Codable, Hashable, Sendable {
+    /// "Unknown Artist" when the server sends none.
     let artist: String?
     let artistSort: String?
     let artistId: String?
+    /// "Unknown Album" when the server sends none.
     let album: String?
     let albumSort: String?
     let albumId: String?
@@ -199,6 +243,8 @@ nonisolated struct MusicDetails: Codable, Hashable, Sendable {
     let discNumber: Int?
     let discTotal: Int?
     let year: Int?
+    /// The release date as tagged, such as `1997-05-21`.
+    let date: String?
     let genres: [String]?
     let durationSeconds: Double?
     let codec: String?
@@ -218,19 +264,63 @@ nonisolated struct AudioStream: Codable, Hashable, Sendable {
     let language: String?
     let title: String?
     let channels: Int?
+    // The rest of the server's record, kept so the video track inventory can be built from the catalog.
+    var rawLanguage: String? = nil
+    var languageKnown: Bool? = nil
+    var streamId: String? = nil
+    var channelLayout: String? = nil
+    var profile: String? = nil
+    var sampleRate: String? = nil
+    var dispositions: [String: Int]? = nil
+    var forced: Bool? = nil
+    var `default`: Bool? = nil
+}
+
+nonisolated struct SubtitleStream: Codable, Hashable, Sendable {
+    let index: Int?
+    let codec: String?
+    let language: String?
+    let title: String?
+    // The rest of the server's record, kept so the video track inventory can be built from the catalog.
+    var pairedFileId: String? = nil
+    var rawLanguage: String? = nil
+    var languageKnown: Bool? = nil
+    var streamId: String? = nil
+    var dispositions: [String: Int]? = nil
+    var fileSha256: String? = nil
+    var languageHint: String? = nil
+    var hintBasis: String? = nil
+    var `default`: Bool? = nil
+    var forced: Bool? = nil
+    var external: Bool? = nil
+    var fileId: String? = nil
 }
 
 nonisolated struct AnimeDetails: Codable, Hashable, Sendable {
+    /// `movie` when the server sends none.
     let kind: String?
-    let series: String?
+    /// The item's title when the server sends none.
+    var series: String?
     let seriesId: String?
     let season: Int?
     let seasonId: String?
     let episode: Int?
+    /// The last episode of a file that holds several.
+    let episodeEnd: Int?
+    let episodeTitle: String?
     let year: Int?
     let durationSeconds: Double?
+    let container: String?
     let videoStreams: [VideoStream]?
     let audioStreams: [AudioStream]?
+    let subtitleStreams: [SubtitleStream]?
+
+    /// The codec of the first video stream.
+    var videoCodec: String? { videoStreams?.first?.codec.nonBlank }
+    /// The language of every audio stream that names one, in stream order.
+    var audioLanguages: [String] { (audioStreams ?? []).compactMap(\.language.nonBlank) }
+    /// The language of every subtitle stream that names one, in stream order.
+    var subtitleLanguages: [String] { (subtitleStreams ?? []).compactMap(\.language.nonBlank) }
 }
 
 nonisolated struct NotebookDetails: Codable, Hashable, Sendable {
@@ -244,14 +334,16 @@ nonisolated struct NotebookDetails: Codable, Hashable, Sendable {
     let lineSpacingMm: Double?
     let pageCount: Int
     let revision: Int?
+    /// When the notebook last changed on the server (RFC 3339).
+    let updatedAt: String?
 }
 
 nonisolated struct MediaDetails: Codable, Hashable, Sendable {
-    let game: GameDetails?
-    let comic: ComicDetails?
-    let book: BookDetails?
+    var game: GameDetails?
+    var comic: ComicDetails?
+    var book: BookDetails?
     let music: MusicDetails?
-    let anime: AnimeDetails?
+    var anime: AnimeDetails?
     let notebook: NotebookDetails?
 }
 
@@ -264,6 +356,8 @@ nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     let summary: String?
     let description: String?
     let series: String?
+    /// The item's place in its series, from the top level of the catalog entry.
+    var number: Double? = nil
     let assets: [String: [URL]]?
     let files: [MediaFile]
     let media: MediaDetails?
@@ -276,18 +370,37 @@ nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// When the item entered the catalog, falling back to the primary file's modification time,
     /// which is also how the server backfills items cataloged before it recorded added times.
     var addedDate: Date? {
-        if let addedAt, let date = ISO8601DateFormatter().date(from: addedAt) { return date }
-        if let mtime, mtime > 0 { return Date(timeIntervalSince1970: TimeInterval(mtime)) }
+        addedAtMillis.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+    }
+
+    /// Android's `catalogAddedAt`, in epoch milliseconds: `addedAt` when it parses, else `mtime`
+    /// when positive, else nil.
+    var addedAtMillis: Int64? {
+        if let addedAt, let millis = MediaItem.epochMillis(rfc3339: addedAt) { return millis }
+        if let mtime, mtime > 0 { return mtime * 1000 }
         return nil
+    }
+
+    /// What groups tracks into an album and episodes into a series on the shelf:
+    /// the library, then the album for music, the series for video, else the item itself.
+    var editionIdentity: String {
+        let edition: String = switch type {
+        case .music: media?.music.map { $0.albumId ?? "" } ?? id
+        case .anime: media?.anime.map { $0.seriesId ?? "" } ?? id
+        default: id
+        }
+        return "\(libraryId):\(edition)"
     }
 
     var cover: URL? { assets?["cover"]?.first }
     var spine: URL? { assets?["spine"]?.first }
     var background: URL? { assets?["background"]?.first }
+    /// The first file with the `primary` role, else the first file, both by `order`.
     var primaryFile: MediaFile? {
-        files.filter { $0.role == "primary" }.min { $0.order < $1.order }
+        files.filter { $0.role == "primary" }.min { $0.order < $1.order } ?? files.min { $0.order < $1.order }
     }
-    var sortKey: String { (sortTitle ?? title).lowercased() }
+    /// Orders items the way Android's `sortTitle COLLATE NOCASE` does: only A to Z ignore case.
+    var sortKey: String { MediaItem.caseFolded(sortTitle ?? title) }
 
     var subtitle: String? {
         switch type {
@@ -296,6 +409,7 @@ nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         case .comic: media?.comic?.publisher ?? series
         case .game: media?.game?.platformName
         case .anime: series
+        case .movie: nil
         case .notebook: media?.notebook?.description
         case .unknown: nil
         }
@@ -307,7 +421,7 @@ nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         switch type {
         case .music: return 1
         case .game: return 0.72
-        case .anime: return 0.7
+        case .anime, .movie: return 0.7
         case .notebook:
             if let n = media?.notebook, n.pageHeightMm > 0 { return n.pageWidthMm / n.pageHeightMm }
             return 0.7

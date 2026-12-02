@@ -2,11 +2,11 @@
 
 <h1 align="center">CloudShelf</h1>
 <p align="center"><b>Your books, comics, music, video and games on one shelf you host yourself.</b><br>
-One small Go server keeps the library. A native Android app, a Mac app and browser players read, play and download from it.</p>
+One small Go server keeps the library. A native Android app, an iPhone and iPad app, a Mac app and browser players read, play and download from it.</p>
 
 <p align="center">Made to be changed: ask a coding agent to add a media type, a theme or a shelf. See <a href="#make-it-yours-with-a-coding-agent">Make it yours with a coding agent</a>.</p>
 
-<p align="center"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"> <img alt="Server: Go" src="https://img.shields.io/badge/server-Go%201.24-00ADD8"> <img alt="App: Android" src="https://img.shields.io/badge/app-Android-3DDC84"> <img alt="App: macOS" src="https://img.shields.io/badge/app-macOS-555"></p>
+<p align="center"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"> <img alt="Server: Go" src="https://img.shields.io/badge/server-Go%201.24-00ADD8"> <img alt="App: Android" src="https://img.shields.io/badge/app-Android-3DDC84"> <img alt="App: iOS" src="https://img.shields.io/badge/app-iOS-0A84FF"> <img alt="App: macOS" src="https://img.shields.io/badge/app-macOS-555"></p>
 
 <p align="center"><a href="SETUP.md">Setup guide</a> · <a href="#quick-start">Quick start</a> · <a href="#make-it-yours-with-a-coding-agent">Make it yours</a> · <a href="#features">Features</a> · <a href="#how-it-works">How it works</a> · <a href="#roadmap">Roadmap</a> · <a href="#contributing">Contributing</a></p>
 
@@ -84,6 +84,8 @@ To reach it from your phone, set `"bind"` to `0.0.0.0:8765` (or your Tailscale a
 
 The Mac app builds with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen), no Apple team needed: see [`docs/macos-app.md`](docs/macos-app.md).
 
+The iPhone and iPad app is in the same Xcode project. It runs in the simulator with no Apple team; a device needs one: see [`docs/ios-app.md`](docs/ios-app.md).
+
 | What you want | What it needs |
 |---|---|
 | Books, comics, music in the browser and app | Just the binary |
@@ -153,13 +155,14 @@ You can change CloudShelf in any way for yourself, your family or your own devic
 
 **Games:** CUE/BIN, PS2 and GameCube images grouped per game · launch in RetroArch, Play! or Dolphin · Pegasus frontend manifest. *CloudShelf ships no games or BIOS files: bring your own legally owned copies.*
 
-**Everywhere:** SQLite catalog with incremental rescans · stable IDs, ETags and byte ranges · offline-first Android app (Kotlin, Compose, Room, WorkManager) · native macOS app · activity graphs by day, week, month and year.
+**Everywhere:** SQLite catalog with incremental rescans · stable IDs, ETags and byte ranges · offline-first Android app (Kotlin, Compose, Room, WorkManager) · native macOS app · iPhone and iPad app that follows the Android one (new: build it from source with Xcode, see [`docs/ios-app.md`](docs/ios-app.md); tested in simulators and on one iPhone so far) · activity graphs by day, week, month and year.
 
 ## How it works
 
 ```
  your folders ──► CloudShelf server (Go, SQLite) ──HTTP + bearer token──► Android app (catalog cache, verified downloads)
   books/ comics/       scans, metadata, covers,                        ├► macOS app
+                                                                       ├► iPhone and iPad app
   music/ video/        range + HLS, sync state                         └► browser: /music /video /comics /admin
 ```
 
@@ -170,7 +173,6 @@ The server is the source of truth. Clients show the whole catalog and keep only 
 - A published Docker image and a one-line install
 - Scan a QR code from the admin page to set up the app
 - OPDS feed for other readers
-- iOS app
 
 See [`docs/roadmap.md`](docs/roadmap.md) for detail. Ideas are welcome in Discussions.
 

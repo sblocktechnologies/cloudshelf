@@ -337,7 +337,8 @@ nonisolated enum BookPages {
     static func weight(html: String) -> Int {
         var text = html.replacing(/(?is)<(script|style|head)\b[^>]*>.*?<\/\1\s*>/) { _ in " " }
         text = text.replacing(/<[^>]*>/) { _ in " " }
-        return max(text.unicodeScalars.reduce(0) { $0 + ($1.properties.isWhitespace ? 0 : 1) }, 1)
+        // Counted in UTF-16 units, as Kotlin counts characters, so every device weighs a chapter alike.
+        return max(text.unicodeScalars.reduce(0) { $0 + ($1.properties.isWhitespace || (0x1C...0x1F).contains($1.value) ? 0 : $1.utf16.count) }, 1)
     }
 
     /// Approximate whole-book position, 0 to 1.
@@ -384,6 +385,55 @@ nonisolated enum BookPages {
         return (weights.count - 1, 0, 1)
     }
 
-    /// The chapter fraction a page inside a chapter stands for, as the reader's `goToFraction` reads it.
-    static func fraction(page: Int, of pages: Int) -> Double { pages <= 1 ? 0 : Double(page) / Double(pages) }
+    /// A chapter fraction made safe: 0 to 1, and 0 for a value that is not finite (`finitePageFraction`).
+    static func finiteFraction(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, 0), 1) : 0
+    }
+
+    /// The page a bookmark fraction points at (`pageIndexForFraction`). Android multiplies in 32-bit
+    /// Float and rounds a half up, so this does too: both must pick the same page for a synced fraction.
+    static func pageIndex(forFraction fraction: Double, lastPage: Int) -> Int {
+        let scaled = Float(finiteFraction(fraction)) * Float(max(lastPage, 0))
+        return Int((Double(scaled) + 0.5).rounded(.down))
+    }
+
+    /// The bookmark to keep once a page settles (`settledPageFraction`): the old one while it still points
+    /// at this page, so repeated reflows (theme, font, margins) don't each round it to a page and walk it
+    /// away from where the reader was. A new fraction is divided in 32-bit Float and then widened, so the
+    /// value an iOS device syncs equals the one Android writes for the same page.
+    static func settledFraction(bookmark: Double, pageIndex: Int, lastPage: Int) -> Double {
+        if lastPage > 0 && self.pageIndex(forFraction: bookmark, lastPage: lastPage) == pageIndex {
+            return finiteFraction(bookmark)
+        }
+        if lastPage == 0 { return 0 }
+        return finiteFraction(Double(Float(pageIndex) / Float(lastPage)))
+    }
+
+    /// Where whole-book page `page` (from 0) is: its chapter and how far into it (`bookPagePosition`), the
+    /// inverse of the page numbers. Pages past the end land on the last page. The fraction is divided in
+    /// 32-bit Float and then widened, as Android computes it.
+    static func pagePosition(weights: [Int], measured: [Int: Int], page: Int) -> (chapter: Int, fraction: Double) {
+        guard !weights.isEmpty else { return (0, 0) }
+        var before = 0
+        for chapter in weights.indices {
+            let count = max(pagesIn(weights: weights, measured: measured, chapter: chapter), 1)
+            if page < before + count || chapter == weights.count - 1 {
+                let within = min(max(page - before, 0), count - 1)
+                return (chapter, count <= 1 ? 0 : Double(Float(within) / Float(count - 1)))
+            }
+            before += count
+        }
+        return (weights.count - 1, 1)
+    }
+
+    /// The chapter fraction a page inside a chapter stands for, as Android writes it: the page over the
+    /// chapter's last page, so the last page of ten is 1. The reader restores `round(fraction × lastPage)`.
+    static func fraction(page: Int, of pages: Int) -> Double { pages <= 1 ? 0 : Double(page) / Double(pages - 1) }
+
+    /// A fraction as it goes into a sync record. Android holds it as a 32-bit float and writes that float's
+    /// shortest decimal form, so the same page gives the same number from every device.
+    static func wireFraction(_ fraction: Double) -> Double {
+        let value = Float(finiteFraction(fraction))
+        return Double(value.description) ?? Double(value)
+    }
 }

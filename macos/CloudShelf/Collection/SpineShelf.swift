@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Pure geometry for the spine shelf. Objects keep their physical proportions at one scale.
@@ -57,6 +56,7 @@ nonisolated func stableHue(_ text: String) -> Double {
 struct SpineShelfView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("shelf.filter") private var filter = "recent"
     @AppStorage("shelf.selected") private var selectedID = ""
     @FocusState private var focused: Bool
@@ -116,10 +116,7 @@ struct SpineShelfView: View {
             try? await Task.sleep(for: .milliseconds(150))
             focused = true
         }
-        .onDisappear {
-            if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
-            scrollMonitor = nil
-        }
+        .onDisappear { removeScrollMonitor() }
     }
 
     // MARK: Pieces
@@ -145,7 +142,9 @@ struct SpineShelfView: View {
     private func shelf(_ entries: [ShelfEntry], selected: Int) -> some View {
         GeometryReader { geo in
             let sizes = entries.map(\.size)
-            let available = geo.size.height - 28
+            // A narrow screen (a phone held upright) is taller than the shelf can use: at full height
+            // the selected cover would fill the width and hide its neighbours.
+            let available = min(geo.size.height - 28, sizeClass == .compact ? geo.size.width * 0.95 : .infinity)
             let scale = ShelfLayout.pointsPerMm(availableHeight: available, tallestMm: sizes.map(\.heightMm).max() ?? 200)
             let widths = ShelfLayout.slotWidths(sizes, selected: selected, scale: scale)
             let origins = ShelfLayout.origins(widths)
@@ -187,9 +186,9 @@ struct SpineShelfView: View {
                 if let subtitle = entry.subtitle { Text(subtitle).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
-            Button { app.open(entry, openWindow: openWindow) } label: { Label("Open", systemImage: "play.fill") }
+            Button { app.open(entry, openWindow: openWindow) } label: { Label("Open", systemImage: "play.fill").fixedSize() }
                 .buttonStyle(.borderedProminent).tint(Theme.gold)
-            NavigationLink(value: entry.navigationValue) { Text("Details") }
+            NavigationLink(value: entry.navigationValue) { Text("Details").fixedSize() }
         }
         .controlSize(.large)
         .padding(.horizontal, 28)
@@ -225,6 +224,7 @@ struct SpineShelfView: View {
 
     /// Trackpad and mouse-wheel scrolling over the shelf steps through editions.
     private func installScrollMonitor() {
+        #if os(macOS)
         guard scrollMonitor == nil else { return }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             let horizontal = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY)
@@ -244,6 +244,14 @@ struct SpineShelfView: View {
             }
             return consumed ? nil : event
         }
+        #endif
+    }
+
+    private func removeScrollMonitor() {
+        #if os(macOS)
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
+        #endif
     }
 }
 
@@ -341,12 +349,12 @@ struct PanelImage<Placeholder: View>: View {
     @ViewBuilder var placeholder: () -> Placeholder
 
     @Environment(AppModel.self) private var app
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(nsImage: image).resizable().interpolation(.high)
+                Image(platformImage: image).resizable().interpolation(.high)
             } else {
                 placeholder()
             }

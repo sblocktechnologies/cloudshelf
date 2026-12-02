@@ -17,17 +17,19 @@ struct DownloadsView: View {
             .map { Row(id: $0, item: app.item($0), bytes: offline.bytesOnDisk(itemID: $0)) }
             .sorted { ($0.item?.sortKey ?? "~") < ($1.item?.sortKey ?? "~") }
         let total = rows.reduce(0) { $0 + $1.bytes }
-        let active = offline.transfers.keys.compactMap(app.item)
+        let active = offline.pendingIDs().compactMap(app.item)
         let groups = Dictionary(grouping: rows) { $0.item?.type ?? .unknown }
         List {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(rows.count) items on this Mac").font(.title3.weight(.semibold))
+                        Text("\(rows.count) items on this \(Platform.device)").font(.title3.weight(.semibold))
                         Text(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    #if os(macOS)
                     Button("Show in Finder") { NSWorkspace.shared.open(offline.root) }
+                    #endif
                     Button("Remove All", role: .destructive) { confirmRemoveAll = true }.disabled(rows.isEmpty)
                 }
                 .padding(.vertical, 4)
@@ -37,9 +39,18 @@ struct DownloadsView: View {
                     ForEach(active) { item in
                         HStack {
                             DownloadThumb(item: item)
-                            Text(item.title).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).lineLimit(1)
+                                // "Downloading 40% · 1.7 MB/s · 9 min left", the wait, or the item's own error.
+                                let failed = offline.downloadState(item) == .error
+                                Text([offline.statusText(item), offline.estimateText(item)].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(failed ? Color.red : Color.secondary).lineLimit(2)
+                            }
                             Spacer()
                             OfflineBadge(items: [item])
+                            if offline.downloadState(item) == .error {
+                                Button("Retry") { offline.enqueue([item]) }.buttonStyle(.borderless)
+                            }
                             Button("Cancel") { offline.cancel([item]) }.buttonStyle(.borderless)
                         }
                     }
@@ -52,7 +63,7 @@ struct DownloadsView: View {
                             HStack(spacing: 12) {
                                 if let item = row.item { DownloadThumb(item: item) }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.item?.title ?? row.id).lineLimit(1)
+                                    Text(row.item?.title ?? offline.title(itemID: row.id) ?? row.id).lineLimit(1)
                                     if let subtitle = row.item?.subtitle {
                                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     }
@@ -73,7 +84,7 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("Downloads")
-        .confirmationDialog("Remove every download from this Mac?", isPresented: $confirmRemoveAll) {
+        .confirmationDialog("Remove every download from this \(Platform.device)?", isPresented: $confirmRemoveAll) {
             Button("Remove All", role: .destructive) { rows.forEach { offline.remove(itemID: $0.id) } }
         } message: {
             Text("Reading progress and saves are kept. Items stay in the library and can be downloaded again.")

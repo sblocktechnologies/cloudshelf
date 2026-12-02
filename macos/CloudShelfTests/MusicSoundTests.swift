@@ -74,7 +74,7 @@ struct BiquadTests {
 struct SoundProcessorTests {
     /// Runs the processor over one planar Float32 channel and returns the output.
     private func run(_ input: [Float], gainDb: Double, settings: SoundSettings = SoundSettings()) -> [Float] {
-        let processor = SoundProcessor(gainDb: gainDb, settings: settings)
+        let processor = SoundProcessor(gainDb: gainDb, settings: settings, silent: false)
         let format = AudioStreamBasicDescription(
             mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4,
@@ -88,6 +88,47 @@ struct SoundProcessorTests {
             processor.process(list, frames: input.count)
         }
         return samples
+    }
+
+    /// Settings changed while a track plays, as the equalizer screen does: the signal goes on. The
+    /// processor is muted as it is while tests run.
+    @Test func settingsChangedMidStreamKeepTheSignalAndAMutedTapIsSilent() {
+        let processor = SoundProcessor(gainDb: 0, settings: SoundSettings(), silent: true)
+        let format = AudioStreamBasicDescription(
+            mSampleRate: 44_100, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4,
+            mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        processor.prepare(format: format, maxFrames: 4096)
+        var phase = 0
+        func pass() -> Float {
+            var left = (0..<4096).map { Float(0.05 * sin(2 * Double.pi * 440 * Double(phase + $0) / 44_100)) }
+            var right = left
+            phase += 4096
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    let list = AudioBufferList.allocate(maximumBuffers: 2)
+                    defer { free(list.unsafeMutablePointer) }
+                    list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(4096 * 4), mData: l.baseAddress)
+                    list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(4096 * 4), mData: r.baseAddress)
+                    processor.process(list, frames: 4096)
+                }
+            }
+            // Muted for tests: nothing leaves the tap, and the meter has still read the signal.
+            #expect(left.allSatisfy { $0 == 0 } && right.allSatisfy { $0 == 0 })
+            return processor.meter.peak
+        }
+        #expect(pass() > 0.01)
+        var settings = SoundSettings()
+        settings.equalizerEnabled = true
+        settings.bandLevelsMb = [500, 400, 300, 100, -100, -100, 100, 300, 400, 500]
+        processor.update(gainDb: 0, settings: settings)
+        #expect(pass() > 0.01)
+        for level in stride(from: 300, through: 1500, by: 100) {
+            settings.bandLevelsMb[2] = level
+            processor.update(gainDb: 0, settings: settings)
+            #expect(pass() > 0.01)
+        }
+        for _ in 0..<20 { #expect(pass() > 0.01) }
     }
 
     @Test func appliesBoostAndCut() {
@@ -175,7 +216,7 @@ struct SoundTapIntegrationTests {
         }
         let asset = AVURLAsset(url: url)
         let track = try #require(try await asset.loadTracks(withMediaType: .audio).first)
-        let processor = SoundProcessor(gainDb: 6.0206, settings: SoundSettings())
+        let processor = SoundProcessor(gainDb: 6.0206, settings: SoundSettings(), silent: false)
         let mix = try #require(processor.audioMix(for: track))
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [

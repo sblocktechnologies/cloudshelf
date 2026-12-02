@@ -1,6 +1,5 @@
 import Synchronization
 import SwiftUI
-import AppKit
 import Foundation
 import Testing
 @testable import CloudShelf
@@ -13,7 +12,7 @@ struct CatalogDecodingTests {
            "files":[{"id":"a","role":"primary","order":0,"relativePath":"v1.cbz","name":"v1.cbz","mediaType":"application/vnd.comicbook+zip",
                      "size":10,"mtime":1,"sha256":"ab","etag":"\\"x\\"","contentUrl":"https://x.test/a"}],
            "media":{"comic":{"series":"S","number":1,"pageCount":3,"readingDirection":"right-to-left","genres":["a"]}},
-           "package":{"format":"TANKOBON","widthMm":128,"heightMm":182,"depthMm":15,"material":"PAPER"}},
+           "package":{"editionIdentity":"comics:a","format":"TANKOBON","widthMm":128,"heightMm":182,"depthMm":15,"material":"PAPER"}},
           {"id":"n","libraryId":"comics","type":"notebook","title":"N","assets":{},"files":[],
            "media":{"notebook":{"pageWidthMm":148,"pageHeightMm":210,"pageCount":40}}},
           {"id":"z","libraryId":"comics","type":"future-kind","title":"Z","files":[]}
@@ -112,12 +111,7 @@ struct EpubTests {
         try Data("<html><body><p>\(text)</p></body></html>".utf8).write(to: dir.appendingPathComponent("OEBPS/ch1.xhtml"))
 
         let zip = dir.appendingPathComponent("book.epub")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        process.currentDirectoryURL = dir
-        process.arguments = ["-q", "-X", "-r", zip.path, "mimetype", "META-INF", "OEBPS"]
-        try process.run()
-        process.waitUntilExit()
+        try TestZip.make(zip, in: dir, paths: ["mimetype", "META-INF", "OEBPS"], flags: ["-X"])
 
         let book = try EpubBook(url: zip)
         #expect(book.spine == ["OEBPS/ch1.xhtml"])
@@ -130,6 +124,8 @@ struct EpubTests {
     }
 }
 
+// The emulator handoff is the Mac's. iOS has a stub (ios/CloudShelf/Games/GameLauncher.swift).
+#if os(macOS)
 struct GameTests {
     @Test func mapsAndroidCoreNames() {
         #expect(GameLauncher.macCoreName("snes9x_libretro_android.so") == "snes9x_libretro.dylib")
@@ -137,6 +133,7 @@ struct GameTests {
         #expect(GameLauncher.macCoreName(nil) == nil)
     }
 }
+#endif
 
 struct ProgressTests {
     @Test func locatorOmitsUnsetOptionalFields() throws {
@@ -255,9 +252,8 @@ struct LoadingViewSnapshots {
         for (name, view) in states {
             let renderer = ImageRenderer(content: view.frame(width: 900, height: 560).background(Theme.background).environment(\.colorScheme, .dark))
             renderer.scale = 2
-            let image = try #require(renderer.nsImage)
-            let tiff = try #require(image.tiffRepresentation)
-            let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+            let image = try #require(renderer.platformImage)
+            let png = try #require(image.pngRepresentation)
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("loading-\(name).png"))
         }
     }

@@ -1,4 +1,3 @@
-import AppKit
 import PDFKit
 
 /// How a theme recolours a book's PDF pages, the rule Android's page reader uses (`pageTint` and
@@ -232,7 +231,7 @@ nonisolated final class ThemedPDFPage: PDFPage, @unchecked Sendable {
         guard let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        bitmap.setFillColor(.white)
+        bitmap.setFillColor(gray: 1, alpha: 1)
         bitmap.fill(CGRect(x: 0, y: 0, width: width, height: height))
         bitmap.scaleBy(x: Double(width) / size.width, y: Double(height) / size.height)
         super.draw(with: box, to: bitmap)

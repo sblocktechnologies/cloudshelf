@@ -236,7 +236,7 @@ struct NotebookCanvas: View {
                                          y: clamp(value.location.y / scale, details.pageHeightMm),
                                          pressure: currentPressure())
                     if editor.active == nil {
-                        editor.begin(point, eraser: NSEvent.modifierFlags.contains(.option) || editor.tool == .eraser)
+                        editor.begin(point, eraser: Platform.optionKeyDown || editor.tool == .eraser)
                     } else {
                         editor.extend(point)
                     }
@@ -249,8 +249,7 @@ struct NotebookCanvas: View {
 
     /// Tablet pressure when a stylus is used, otherwise a steady mid value.
     private func currentPressure() -> Double {
-        if let event = NSApp.currentEvent, event.subtype == .tabletPoint, event.pressure > 0 { return Double(event.pressure) }
-        return 0.6
+        Platform.stylusPressure ?? 0.6
     }
 
     private func drawPaper(_ context: GraphicsContext, size: CGSize, scale: Double) {

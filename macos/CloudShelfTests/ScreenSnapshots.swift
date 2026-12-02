@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import PDFKit
 import SwiftUI
@@ -203,7 +202,7 @@ import WebKit
         let messages = LayoutMessages()
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.userContentController.addUserScript(ReaderEngine.userScript)
+        ReaderEngine.install(in: config.userContentController)
         let style = #"{"accent":"\#(theme.accentHex)","background":"\#(theme.pageHex)","columns":\#(columns),"fontScale":1,"text":"\#(theme.inkHex)","vertical":false}"#
         config.userContentController.addUserScript(EpubScripts.layout(styleJSON: style))
         config.userContentController.add(messages, contentWorld: .defaultClient, name: "reader")

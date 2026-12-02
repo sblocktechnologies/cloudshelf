@@ -24,7 +24,9 @@ final class EpubReaderModel {
     /// A picture was double-clicked; the argument is its address in the book.
     var onPicture: ((String) -> Void)?
 
-    var fraction: Double { pageCount > 1 ? Double(page) / Double(pageCount) : 0 }
+    /// How far into the chapter the page is, as Android writes it: the page over the last page, so the
+    /// last page is 1. It is restored with `round(fraction × lastPage)`.
+    var fraction: Double { pageCount > 1 ? Double(page) / Double(pageCount - 1) : 0 }
 
     func run(_ js: String) {
         webView?.evaluateJavaScript(js, in: nil, in: .defaultClient, completionHandler: nil)
@@ -67,7 +69,7 @@ struct EpubReaderView: View {
     /// The hit to turn to once its chapter has painted its marks.
     @State private var pendingSearchJump: ReaderSearchHit?
     @State private var searchPresented = false
-    @State private var picture: NSImage?
+    @State private var picture: PlatformImage?
     /// Each chapter's share of the book's text, for whole-book page numbers and the slider.
     @State private var weights: [Int] = []
     /// Pages each chapter has at the current layout, once laid out.
@@ -83,16 +85,15 @@ struct EpubReaderView: View {
     }
     @FocusState private var focused: Bool
 
-    private var vertical: Bool {
-        switch layoutChoice {
-        case .automatic: book?.prefersVertical ?? false
-        case .horizontal: false
-        case .vertical: true
-        }
+    /// The writing mode and page direction, by Android's rule (`resolveReaderLayout`).
+    private var layout: ResolvedReaderLayout {
+        ResolvedReaderLayout.resolve(layoutChoice.selection, hints: book?.layoutHints ?? EpubLayoutHints())
     }
 
+    private var vertical: Bool { layout.vertical }
+
     /// Right-to-left books turn forward with the left arrow.
-    private var rightToLeft: Bool { vertical || (book?.rightToLeft ?? false) }
+    private var rightToLeft: Bool { layout.pageProgression == .rtl }
 
     private var pagesRule: ReaderPagesRule.Result {
         ReaderPagesRule.calculate(width: pageSize.width, height: pageSize.height, pageAspect: ReaderPagesRule.textPageAspect, pages: pages)
@@ -322,7 +323,7 @@ struct EpubReaderView: View {
             }
         }
         .buttonStyle(.plain)
-        .frame(width: 320, height: 440)
+        .panelSize(width: 320, height: 440)
     }
 
     // MARK: Search
@@ -407,7 +408,7 @@ struct EpubReaderView: View {
     private func openPicture(_ address: String) {
         guard let book, let url = URL(string: address), url.scheme == EpubSchemeHandler.scheme else { return }
         let path = String((url.path.removingPercentEncoding ?? url.path).dropFirst())
-        guard let data = try? book.archive.read(path), let image = NSImage(data: data) else { return }
+        guard let data = try? book.archive.read(path), let image = PlatformImage(data: data) else { return }
         withAnimation(.easeOut(duration: 0.15)) { picture = image }
     }
 
@@ -620,8 +621,7 @@ struct EpubReaderView: View {
     }
 
     private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Platform.copy(text)
         selection = nil
     }
 
@@ -752,7 +752,7 @@ struct EpubReaderView: View {
 
     private func save() async {
         guard book != nil, model.ready else { return }
-        var locator = SyncLocator(page: model.chapter, fraction: min(max(model.fraction, 0), 1))
+        var locator = SyncLocator(page: model.chapter, fraction: BookPages.wireFraction(model.fraction))
         // A PDF syncs its page, which the pages view and other devices understand; "TEXT" says the
         // record carries no page layout.
         if let pdf {
@@ -771,7 +771,7 @@ struct EpubReaderView: View {
     }
 }
 
-struct EpubWebView: NSViewRepresentable {
+struct EpubWebView: PlatformViewRepresentable {
     let book: EpubBook
     let model: EpubReaderModel
     let styleJSON: String
@@ -782,7 +782,7 @@ struct EpubWebView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makePlatformView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: EpubWebView.configuration(book: book))
         let controller = view.configuration.userContentController
         controller.add(context.coordinator, contentWorld: .defaultClient, name: "reader")
@@ -790,24 +790,22 @@ struct EpubWebView: NSViewRepresentable {
         controller.addUserScript(AnnotationScripts.listener)
         controller.addUserScript(EpubScripts.pictures)
         view.navigationDelegate = context.coordinator
-        view.setValue(false, forKey: "drawsBackground")
-        view.appearance = EpubWebView.appearance(dark: dark)
+        view.clearBackground()
+        view.setAppearance(dark: dark)
         model.webView = view
         context.coordinator.styleJSON = styleJSON
         view.load(URLRequest(url: EpubSchemeHandler.url(for: book.spine[model.chapter])))
         return view
     }
 
-    static func appearance(dark: Bool) -> NSAppearance? { NSAppearance(named: dark ? .darkAqua : .aqua) }
-
-    func updateNSView(_ view: WKWebView, context: Context) {
-        if view.appearance?.name != EpubWebView.appearance(dark: dark)?.name { view.appearance = EpubWebView.appearance(dark: dark) }
+    func updatePlatformView(_ view: WKWebView, context: Context) {
+        view.setAppearance(dark: dark)
         if context.coordinator.styleJSON != styleJSON {
             context.coordinator.styleJSON = styleJSON
             // User scripts are fixed at creation, so new chapters read the current style from here.
             let controller = view.configuration.userContentController
             controller.removeAllUserScripts()
-            controller.addUserScript(ReaderEngine.userScript)
+            ReaderEngine.install(in: controller)
             controller.addUserScript(EpubScripts.layout(styleJSON: styleJSON))
             controller.addUserScript(AnnotationScripts.listener)
             controller.addUserScript(EpubScripts.pictures)
@@ -821,7 +819,7 @@ struct EpubWebView: NSViewRepresentable {
         config.setURLSchemeHandler(EpubSchemeHandler(book: book), forURLScheme: EpubSchemeHandler.scheme)
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.addUserScript(ReaderEngine.userScript)
+        ReaderEngine.install(in: config.userContentController)
         return config
     }
 
@@ -881,7 +879,7 @@ struct EpubWebView: NSViewRepresentable {
             if url.scheme == EpubSchemeHandler.scheme { return .allow }
             // Links out of the book open in the browser instead of the reader.
             if action.navigationType == .linkActivated, ["http", "https", "mailto"].contains(url.scheme ?? "") {
-                NSWorkspace.shared.open(url)
+                Platform.open(url)
             }
             return .cancel
         }
@@ -977,6 +975,8 @@ enum EpubScripts {
               body { background: transparent !important; color: inherit !important; margin: 0 !important; box-sizing: border-box !important;
                      height: 100vh !important; font-family: -apple-system, "Hiragino Mincho ProN", Georgia, serif;
                      -webkit-hyphens: auto; hyphens: auto; overflow: visible !important; }
+              /* iOS enlarges text it judges too small for the screen, which changes the page count. */
+              html { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
               a { color: inherit !important; }
               p, li, blockquote, h1, h2, h3, h4, h5, h6, div, span, section { color: inherit !important; background-color: transparent !important; }
               .cs-narration-word { background: color-mix(in srgb, var(--cloudshelf-accent) 58%, var(--cloudshelf-page)) !important;
@@ -1046,7 +1046,12 @@ enum EpubScripts {
           };
 
           CS.goTo = function(n, quiet) { CS.show(n); if (!quiet) post('page'); };
-          CS.goToFraction = function(f) { CS.goTo(Math.floor(f * CS.pages + 0.0001)); };
+          // A fraction is the page over the last page, as on Android: the last page is 1.
+          CS.pageOfFraction = function(f) {
+            const safe = Number.isFinite(f) ? Math.min(Math.max(f, 0), 1) : 0;
+            return Math.round(safe * Math.max(CS.pages - 1, 0));
+          };
+          CS.goToFraction = function(f) { CS.goTo(CS.pageOfFraction(f)); };
           // A place by its words (CloudShelfReader.pageStart). One opened from another device, or kept
           // through a relayout, is held until the page changes, so opening a book never moves the place.
           CS.placeStart = function() {
@@ -1072,7 +1077,7 @@ enum EpubScripts {
           CS.relayout = function(event) {
             // The view can report zero size before the window lays out; wait for a real one.
             if (window.innerWidth < 50 || window.innerHeight < 50) { setTimeout(() => CS.relayout(event), 100); return; }
-            const fraction = CS.pages > 1 ? CS.page / CS.pages : 0;
+            const fraction = CS.pages > 1 ? CS.page / (CS.pages - 1) : 0;
             const start = event === 'ready' ? -1 : CS.placeStart();
             if (!CS.style.vertical && document.body) {
               // Vertical paging writes inline padding; horizontal pages must not inherit it.
@@ -1085,7 +1090,7 @@ enum EpubScripts {
             // the window is hidden or covered.
             setTimeout(() => {
               CS.show(0);
-              if (!CS.showOffset(start)) CS.show(Math.floor(fraction * CS.pages + 0.0001));
+              if (!CS.showOffset(start)) CS.show(CS.pageOfFraction(fraction));
               post(event);
             }, 0);
           };

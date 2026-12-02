@@ -21,3 +21,6 @@ macos/build
 
 # Agent worktrees.
 .claude/worktrees/
+
+# Local dev server state and build output.
+.local/

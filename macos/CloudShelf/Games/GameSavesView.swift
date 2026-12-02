@@ -13,17 +13,17 @@ struct SaveChoiceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Choose saves for \(pending.item.title)").font(.title2.weight(.semibold))
-            Text("Another device saved this game since this Mac last played it. Pick the save to continue from. This Mac's current files are copied to a backup before anything is replaced.")
+            Text("Another device saved this game since this \(Platform.device) last played it. Pick the save to continue from. This \(Platform.device)'s current files are copied to a backup before anything is replaced.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(pending.choices) { choice in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(choice.label).font(.headline)
                     Picker(choice.label, selection: Binding(get: { picks[choice.id] }, set: { picks[choice.id] = $0 })) {
-                        Text("Keep this Mac's: \(localSummary(choice))").tag(Optional(false))
+                        Text("Keep this \(Platform.device)'s: \(localSummary(choice))").tag(Optional(false))
                         Text("Use \(app.saves.deviceLabel(choice.remote.record.device))'s: \(remoteSummary(choice.remote))").tag(Optional(true))
                     }
-                    .pickerStyle(.radioGroup)
+                    .radioPickerStyle()
                     .labelsHidden()
                 }
                 .padding(12)
@@ -40,7 +40,7 @@ struct SaveChoiceSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 520)
+        .panelSize(width: 520)
     }
 
     private func localSummary(_ choice: SaveChoice) -> String {
@@ -103,11 +103,13 @@ struct GameSavesSection: View {
                     }
                 }
                 .disabled(working)
+                #if os(macOS)
                 Button("Show Backups") {
                     let dir = saves.backupDirectory(for: item)
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     NSWorkspace.shared.activateFileViewerSelecting([dir])
                 }
+                #endif
             }
             if let folders = saves.folders(for: item) {
                 Text("RetroArch saves: \(folders.saves.path)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -140,7 +142,7 @@ struct GameSavesSection: View {
             Button("Restore") { Task { await restore(version) } }
             Button("Cancel", role: .cancel) {}
         } message: { version in
-            Text("This Mac's current save files for this game are copied to a backup first, then replaced with the version from \(saves.deviceLabel(version.record.device))."
+            Text("This \(Platform.device)'s current save files for this game are copied to a backup first, then replaced with the version from \(saves.deviceLabel(version.record.device))."
                  + (saves.crossDeviceState(version, compatibility: compatibility)
                     ? " Its save state comes from another device with the same core and version (\(version.record.compatibility?.coreDescription ?? "")); a state from another device can still fail to load."
                     : ""))
@@ -157,14 +159,14 @@ struct GameSavesSection: View {
             Text(saves.deviceLabel(version.record.device)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
             Text(ByteCountFormatter.string(fromByteCount: version.size, countStyle: .file)).monospacedDigit().foregroundStyle(.secondary)
             if saves.basis(stream)?.revision == version.revision {
-                Text("On this Mac").font(.caption).foregroundStyle(Theme.offline)
+                Text("On this \(Platform.device)").font(.caption).foregroundStyle(Theme.offline)
             } else if saves.heads(stream).count > 1 && saves.heads(stream).contains(version.revision) {
                 Text("Needs a choice").font(.caption).foregroundStyle(.orange)
             }
             Spacer()
             Button("Restore") { confirming = version }
                 .disabled(!restorable || working)
-                .help(restorable ? "Replace this Mac's save with this version"
+                .help(restorable ? "Replace this \(Platform.device)'s save with this version"
                       : "This state was made by \(version.record.compatibility?.coreDescription ?? "an unknown core"). States only load in the same core and version.")
         }
         .font(.callout)
